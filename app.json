@@ -1,5 +1,6 @@
 {
   "expo": {
+    "jsEngine": "hermes",
     "name": "Sample Pads",
     "slug": "nome-do-projeto",
     "version": "1.0.0",
@@ -29,6 +30,9 @@
       "eas": {
         "projectId": "b508a47c-72d3-419f-8525-3d4c15894ce3"
       }
-    }
+    },
+    "plugins": [
+      "expo-asset"
+    ]
   }
 }
