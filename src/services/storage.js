@@ -32,6 +32,19 @@ export const StorageService = {
     if (device) await AsyncStorage.setItem(STORAGE_KEYS.BLUETOOTH_DEVICE, JSON.stringify(device));
     else await AsyncStorage.removeItem(STORAGE_KEYS.BLUETOOTH_DEVICE);
   },
+  // Normalizar o sample ao adicionar num pad (padrão: ligado)
+  getAutoNormalize: async () => (await AsyncStorage.getItem(STORAGE_KEYS.AUTO_NORMALIZE)) !== 'false',
+  setAutoNormalize: async (enabled) => {
+    await AsyncStorage.setItem(STORAGE_KEYS.AUTO_NORMALIZE, String(enabled));
+  },
+  // Alvo em LUFS e limite de pico da normalização; null = ainda não escolhido (usa o padrão)
+  getNormalizeOptions: async () => {
+    const data = await AsyncStorage.getItem(STORAGE_KEYS.NORMALIZE_OPTIONS);
+    return data ? JSON.parse(data) : null;
+  },
+  setNormalizeOptions: async (options) => {
+    await AsyncStorage.setItem(STORAGE_KEYS.NORMALIZE_OPTIONS, JSON.stringify(options));
+  },
   deleteFile: async (uri) => {
     if (uri?.startsWith(FileSystem.documentDirectory)) {
       try { await FileSystem.deleteAsync(uri); } catch {}

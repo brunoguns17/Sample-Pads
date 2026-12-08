@@ -22,13 +22,18 @@ private const val TAG = "SampleAudio"
 // Até isto fica todo na memória (decodificado ao carregar); arquivos maiores tocam o começo da
 // memória enquanto o resto é decodificado em segundo plano
 private const val HEAD_SECONDS = 10
-// Fade ao parar/trocar de pad: evita o estalo de cortar a onda no meio
-private const val FADE_MS = 5
+// Fade mínimo ao parar/trocar de pad: evita o estalo de cortar a onda no meio
+private const val MIN_FADE_MS = 5
+// Sons saindo em fade ao mesmo tempo (trocas rápidas com fade longo); acima disso o mais antigo sai rápido
+private const val MAX_FADING = 4
 // Frequência dos níveis enviados ao medidor
 private const val LEVEL_INTERVAL_MS = 30
 
 /** Sample carregado: o começo (ou o arquivo inteiro) já decodificado, estéreo 16 bits intercalado. */
-class Sample(val uri: String, val head: ShortArray, val headFrames: Int, val complete: Boolean)
+class Sample(val uri: String, val head: ShortArray, val headFrames: Int, val complete: Boolean) {
+  /** Volume do pad (linear); muda na hora, inclusive com o sample tocando. */
+  @Volatile var gain = 1f
+}
 
 /** Fila circular de um produtor (decodificador) e um consumidor (thread de áudio), sem travas. */
 class FloatRing(private val capacityFrames: Int) {
@@ -107,11 +112,38 @@ class StreamDecoder(context: Context, private val sample: Sample, rate: Int) : T
 }
 
 /** Um sample tocando. Só a thread de áudio mexe nele. */
-class Voice(val id: Int, private val sample: Sample, private val stream: StreamDecoder?) {
+class Voice(val id: Int, val sample: Sample, private val stream: StreamDecoder?) {
   private var pos = 0
   var ended = false
     private set
-  var fadeLeft = -1
+  // Volume do pad aplicado no bloco anterior (para fazer rampa quando muda)
+  var lastGain = sample.gain
+  // Fade de saída: quadros restantes/total e o volume de onde o fade partiu
+  private var fadeLeft = -1
+  private var fadeTotal = 1
+  private var fadeFrom = 1f
+  val fading get() = fadeLeft >= 0
+  val fadeDone get() = fadeLeft == 0
+
+  /** Começa (ou encurta) o fade de saída, partindo do volume atual (sem salto). */
+  fun startFade(frames: Int) {
+    if (fadeLeft >= 0 && fadeLeft <= frames) return // já vai acabar antes
+    fadeFrom = fadeGain()
+    fadeTotal = max(1, frames)
+    fadeLeft = fadeTotal
+  }
+
+  /** Multiplicador do fade agora (curva de potência constante: cai suave e some no fim). */
+  fun fadeGain(): Float {
+    if (fadeLeft < 0) return 1f
+    val r = fadeLeft.toFloat() / fadeTotal
+    return fadeFrom * kotlin.math.sin(r * (Math.PI.toFloat() / 2f))
+  }
+
+  /** Avança um quadro do fade. */
+  fun stepFade() {
+    if (fadeLeft > 0) fadeLeft--
+  }
 
   /** Preenche [frames] quadros (silêncio onde não houver áudio). */
   fun read(dst: FloatArray, frames: Int) {
@@ -145,7 +177,7 @@ class Voice(val id: Int, private val sample: Sample, private val stream: StreamD
  * Motor de áudio de baixa latência: um AudioTrack sempre ligado (enquanto o app está na frente),
  * no modo de baixa latência do Android, alimentado por uma thread de prioridade de áudio.
  * Tocar = trocar a fonte da próxima leitura (alguns milissegundos), sem criar player nem buscar no arquivo.
- * Monofônico: um pad por vez; o anterior sai com um fade curto.
+ * Monofônico: um pad por vez; o anterior sai com fade (crossfade configurável, mínimo 5 ms).
  * Ganho do MASTER aplicado aqui (pode passar de 0 dB, até +12 dB); acima de 0 dBFS o som é limitado
  * (clip) e o medidor é avisado.
  */
@@ -153,11 +185,15 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
   interface Listener {
     fun onEnded(id: Int)
     fun onLevels(left: Float, right: Float, clipLeft: Boolean, clipRight: Boolean)
+    /** App em segundo plano e sem som tocando (a saída foi pausada). */
+    fun onBackgroundIdle() {}
   }
 
   private sealed class Command {
-    class Play(val voice: Voice) : Command()
-    object Stop : Command()
+    /** Toca [voice]; o que estava tocando sai com fade de [fadeFrames] quadros. */
+    class Play(val voice: Voice, val fadeFrames: Int) : Command()
+    /** Para tudo com fade de [fadeFrames] quadros. */
+    class Stop(val fadeFrames: Int) : Command()
   }
 
   val sampleRate: Int
@@ -211,19 +247,74 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
     samples.remove(id)
   }
 
-  fun play(id: Int): Boolean {
+  private fun fadeFrames(fadeMs: Double) = max(sampleRate * MIN_FADE_MS / 1000, (fadeMs * sampleRate / 1000).toInt())
+
+  /** Toca o sample do início; o que estava tocando sai com fade de [fadeMs] (crossfade). */
+  fun play(id: Int, fadeMs: Double): Boolean {
     val sample = samples[id] ?: return false
     val stream = if (sample.complete) null else StreamDecoder(context, sample, sampleRate).also { it.start() }
-    commands.add(Command.Play(Voice(id, sample, stream)))
+    commands.add(Command.Play(Voice(id, sample, stream), fadeFrames(fadeMs)))
     wake()
-    Log.d(TAG, "play $id")
+    Log.d(TAG, "play $id fade=${fadeMs.toInt()}")
     return true
   }
 
-  fun stop() {
-    commands.add(Command.Stop)
+  /** Para tudo com fade de [fadeMs] (0 = corte quase imediato, com 5 ms para não estalar). */
+  fun stop(fadeMs: Double) {
+    commands.add(Command.Stop(fadeFrames(fadeMs)))
     wake()
-    Log.d(TAG, "stop")
+    Log.d(TAG, "stop fade=${fadeMs.toInt()}")
+  }
+
+  /** Volume do pad (linear, 0 a 16 = até +24 dB). */
+  fun setSampleGain(id: Int, gain: Float) {
+    samples[id]?.gain = gain.coerceIn(0f, 4f)
+  }
+
+  /**
+   * Mede o arquivo inteiro: pico de amostra (linear; 1 = 0 dBFS) e loudness integrado (LUFS;
+   * null = silêncio). Bloqueia: chamar fora da thread principal.
+   */
+  fun analyzeLoudness(uri: String): Map<String, Any?> {
+    val meter = LoudnessMeter(sampleRate)
+    PcmDecoder(context, uri, sampleRate).run { chunk, n ->
+      meter.add(chunk, n)
+      true
+    }
+    return mapOf("peak" to meter.peak.toDouble(), "lufs" to meter.integrated())
+  }
+
+  /**
+   * Forma de onda do arquivo inteiro para desenhar no pad: [points] picos (0..1, o maior dos dois
+   * canais em cada trecho). Bloqueia: chamar fora da thread principal.
+   */
+  fun waveform(uri: String, points: Int): List<Double> {
+    val n = points.coerceIn(8, 512)
+    // Picos de trechos curtos (1024 quadros) durante a decodificação; no fim, junta em n pontos
+    val chunkPeaks = ArrayList<Float>()
+    var current = 0f
+    var count = 0
+    PcmDecoder(context, uri, sampleRate).run { chunk, frames ->
+      for (k in 0 until frames * 2) {
+        val a = abs(chunk[k])
+        if (a > current) current = a
+        if (k % 2 == 1 && ++count == 1024) {
+          chunkPeaks.add(current)
+          current = 0f
+          count = 0
+        }
+      }
+      true
+    }
+    if (count > 0) chunkPeaks.add(current)
+    if (chunkPeaks.isEmpty()) return List(n) { 0.0 }
+    return List(n) { i ->
+      val from = (i.toLong() * chunkPeaks.size / n).toInt()
+      val to = max(from + 1, ((i + 1).toLong() * chunkPeaks.size / n).toInt())
+      var p = 0f
+      for (j in from until min(to, chunkPeaks.size)) if (chunkPeaks[j] > p) p = chunkPeaks[j]
+      p.toDouble()
+    }
   }
 
   fun setGain(gain: Float) {
@@ -318,10 +409,10 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
     val frames = framesPerBurst
     val out = FloatArray(frames * 2)
     val tmp = FloatArray(frames * 2)
-    val fadeFrames = max(1, sampleRate * FADE_MS / 1000)
     val levelInterval = sampleRate * LEVEL_INTERVAL_MS / 1000
+    val minFade = sampleRate * MIN_FADE_MS / 1000
     var current: Voice? = null
-    var fading: Voice? = null
+    val fading = ArrayList<Voice>()
     var gain = targetGain
     var peakL = 0f
     var peakR = 0f
@@ -333,8 +424,9 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
 
     while (running) {
       // Sem som e com o app em segundo plano: pausa a saída (bateria) até tocar algo ou voltar para a frente
-      if (current == null && fading == null && !foreground && commands.isEmpty()) {
+      if (current == null && fading.isEmpty() && !foreground && commands.isEmpty()) {
         track?.let { try { it.pause() } catch (_: Exception) {} }
+        events.post { listener.onBackgroundIdle() }
         synchronized(lock) {
           while (running && !foreground && commands.isEmpty()) lock.wait(1000)
         }
@@ -347,18 +439,20 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
       }
 
       while (true) {
-        when (val command = commands.poll() ?: break) {
-          is Command.Play -> {
-            fading?.release()
-            fading = current?.also { it.fadeLeft = fadeFrames }
-            current = command.voice
-          }
-          is Command.Stop -> {
-            fading?.release()
-            fading = current?.also { it.fadeLeft = fadeFrames }
-            current = null
-          }
+        val command = commands.poll() ?: break
+        val fadeFrames = when (command) {
+          is Command.Play -> command.fadeFrames
+          is Command.Stop -> command.fadeFrames
         }
+        current?.let {
+          it.startFade(fadeFrames)
+          fading.add(it)
+        }
+        // STOP: os que já estavam saindo também passam a usar este fade (2º STOP = corte rápido)
+        if (command is Command.Stop) fading.forEach { it.startFade(fadeFrames) }
+        current = if (command is Command.Play) command.voice else null
+        // Muitos sons saindo juntos: os mais antigos saem rápido (com fade curto, sem estalo)
+        for (i in 0 until fading.size - MAX_FADING) fading[i].startFade(minFade)
       }
 
       Arrays.fill(out, 0f)
@@ -368,9 +462,12 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
 
       current?.let { voice ->
         voice.read(tmp, frames)
-        // Rampa de ganho dentro do bloco: mexer no fader não faz "zíper"
-        val inc = (g1 - g0) / frames
-        var g = g0
+        // Rampa de ganho (MASTER x volume do pad) dentro do bloco: mexer no fader não faz "zíper"
+        val sg1 = voice.sample.gain
+        val start = g0 * voice.lastGain
+        val inc = (g1 * sg1 - start) / frames
+        voice.lastGain = sg1
+        var g = start
         for (f in 0 until frames) {
           out[f * 2] += tmp[f * 2] * g
           out[f * 2 + 1] += tmp[f * 2 + 1] * g
@@ -384,17 +481,20 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
         }
       }
 
-      fading?.let { voice ->
+      val iter = fading.iterator()
+      while (iter.hasNext()) {
+        val voice = iter.next()
         voice.read(tmp, frames)
+        val sg = voice.sample.gain
         for (f in 0 until frames) {
-          if (voice.fadeLeft <= 0) break
-          val m = voice.fadeLeft.toFloat() / fadeFrames * g1
+          if (voice.fadeDone) break
+          val m = voice.fadeGain() * g1 * sg
           out[f * 2] += tmp[f * 2] * m
           out[f * 2 + 1] += tmp[f * 2 + 1] * m
-          voice.fadeLeft--
+          voice.stepFade()
         }
-        if (voice.fadeLeft <= 0 || voice.ended) {
-          fading = null
+        if (voice.fadeDone || voice.ended) {
+          iter.remove()
           voice.release()
         }
       }
@@ -413,7 +513,7 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
       levelFrames += frames
       if (levelFrames >= levelInterval) {
         levelFrames = 0
-        val active = current != null || fading != null
+        val active = current != null || fading.isNotEmpty()
         if (active || !silentSent) {
           val pl = peakL
           val pr = peakR

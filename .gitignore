@@ -42,3 +42,16 @@ yarn-error.*
 # Saída de compilação dos módulos nativos locais
 /modules/*/android/build/
 /modules/*/android/.cxx/
+
+# Cache do Gradle dos módulos nativos locais
+/modules/*/android/.gradle/
+
+# Áudios (samples de teste) não vão para o repositório público
+*.wav
+*.mp3
+*.m4a
+*.aac
+*.ogg
+*.flac
+*.aif
+*.aiff

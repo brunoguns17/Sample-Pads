@@ -1,64 +1,80 @@
 import React from 'react';
-import { View, Text, Modal, ScrollView, TextInput, StyleSheet } from 'react-native';
+import { View, Text, ScrollView, TextInput, StyleSheet } from 'react-native';
 import SilentTouchable from './SilentTouchable';
+import { Sheet, Button, Icon, SectionLabel } from './ui';
+import { useStore } from '../services/store';
+import { colors, space, radius, type, TOUCH_MIN } from '../constants/theme';
 
 export default function ProjectModal({ visible, onClose, allProjects, newProjectName, setNewProjectName, handleCreateProject, handleLoadProject, handleDeleteProject }) {
+  const currentProjectName = useStore((state) => state.currentProjectName);
+  const names = Object.keys(allProjects);
+
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
-        <View style={styles.projectModalContent}>
-          <Text style={styles.modalTitle}>Gerenciar Projetos</Text>
-          <ScrollView style={styles.projectList}>
-            {Object.keys(allProjects).map(name => (
-              <View key={name} style={styles.projectItem}>
-                <Text style={styles.projectItemText}>{name}</Text>
-                <View style={styles.projectItemButtons}>
-                  <SilentTouchable style={styles.loadButton} onPress={() => handleLoadProject(name)}>
-                    <Text style={styles.projectButtonText}>Carregar</Text>
-                  </SilentTouchable>
-                  <SilentTouchable style={styles.deleteButton} onPress={() => handleDeleteProject(name)}>
-                    <Text style={styles.projectButtonText}>Deletar</Text>
-                  </SilentTouchable>
-                </View>
+    <Sheet visible={visible} onClose={onClose} title="Projetos" animationType="slide" maxWidth={480}>
+      <SectionLabel>SALVOS</SectionLabel>
+      <ScrollView style={styles.list} contentContainerStyle={names.length === 0 && styles.emptyWrap}>
+        {names.length === 0 && (
+          <Text style={styles.empty}>Nenhum projeto ainda. Crie o primeiro abaixo.</Text>
+        )}
+        {names.map((name, i) => {
+          const isOpen = name === currentProjectName;
+          return (
+            <View key={name} style={[styles.item, i < names.length - 1 && styles.itemDivider]}>
+              <Icon name="folder" size={20} color={isOpen ? colors.primary : colors.textMuted} style={styles.itemIcon} />
+              <View style={styles.itemText}>
+                <Text style={styles.itemName} numberOfLines={1}>{name}</Text>
+                {isOpen && <Text style={styles.itemOpen}>Aberto agora</Text>}
               </View>
-            ))}
-          </ScrollView>
-          <View style={styles.createProjectSection}>
-            <TextInput 
-              style={styles.input} 
-              placeholder="Nome do Novo Projeto" 
-              placeholderTextColor="#999" 
-              value={newProjectName} 
-              onChangeText={setNewProjectName} 
-            />
-            <SilentTouchable style={styles.createButton} onPress={handleCreateProject}>
-              <Text style={styles.createButtonText}>CRIAR NOVO PROJETO</Text>
-            </SilentTouchable>
-          </View>
-          <SilentTouchable style={styles.modalCloseButton} onPress={onClose}>
-            <Text style={styles.modalCloseButtonText}>Fechar</Text>
-          </SilentTouchable>
-        </View>
-      </View>
-    </Modal>
+              <Button label="Carregar" variant={isOpen ? 'secondary' : 'primary'} compact onPress={() => handleLoadProject(name)} />
+              <SilentTouchable
+                style={styles.deleteButton}
+                onPress={() => handleDeleteProject(name)}
+                accessibilityRole="button"
+                accessibilityLabel={`Deletar ${name}`}
+                hitSlop={4}
+              >
+                <Icon name="trash-2" size={20} color={colors.danger} />
+              </SilentTouchable>
+            </View>
+          );
+        })}
+      </ScrollView>
+
+      <SectionLabel>NOVO PROJETO</SectionLabel>
+      <TextInput
+        style={styles.input}
+        placeholder="Nome do novo projeto"
+        placeholderTextColor={colors.textMuted}
+        value={newProjectName}
+        onChangeText={setNewProjectName}
+        accessibilityLabel="Nome do novo projeto"
+        returnKeyType="done"
+        onSubmitEditing={handleCreateProject}
+      />
+      <Button label="CRIAR NOVO PROJETO" icon="plus" variant="success" onPress={handleCreateProject} style={styles.create} />
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: { flex: 1, backgroundColor: '#000000bb', justifyContent: 'center', alignItems: 'center' },
-  modalTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 15, color: '#fff' },
-  projectModalContent: { backgroundColor: '#2c2c2c', padding: 20, borderRadius: 10, width: '90%', maxHeight: '80%' },
-  projectList: { maxHeight: '50%', marginBottom: 20 },
-  projectItem: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#444' },
-  projectItemText: { color: '#fff', fontSize: 16, flex: 1 },
-  projectItemButtons: { flexDirection: 'row' },
-  loadButton: { backgroundColor: '#007BFF', paddingVertical: 5, paddingHorizontal: 10, borderRadius: 5, marginRight: 10 },
-  deleteButton: { backgroundColor: '#E74C3C', paddingVertical: 5, paddingHorizontal: 10, borderRadius: 5 },
-  projectButtonText: { color: '#fff', fontSize: 12 },
-  createProjectSection: { marginTop: 10, borderTopWidth: 1, borderTopColor: '#444', paddingTop: 15 },
-  createButton: { backgroundColor: '#28B463', paddingVertical: 10, borderRadius: 2, alignItems: 'center', elevation: 4 },
-  createButtonText: { color: '#fff', fontSize: 14, fontWeight: '500' },
-  input: { backgroundColor: '#555', color: '#fff', padding: 10, borderRadius: 5, marginBottom: 10 },
-  modalCloseButton: { marginTop: 20, alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 25, borderRadius: 8, backgroundColor: '#E74C3C' },
-  modalCloseButtonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' }
+  list: { maxHeight: 260, flexGrow: 0, backgroundColor: colors.surfaceRaised, borderRadius: radius.md },
+  emptyWrap: { padding: space.lg },
+  empty: { ...type.caption, textAlign: 'center' },
+  item: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH_MIN + 8, paddingLeft: space.md, paddingRight: space.xs },
+  itemDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  itemIcon: { marginRight: space.md },
+  itemText: { flex: 1, marginRight: space.sm },
+  itemName: { ...type.label },
+  itemOpen: { ...type.caption, color: colors.primary, marginTop: 1 },
+  deleteButton: { width: TOUCH_MIN, height: TOUCH_MIN, alignItems: 'center', justifyContent: 'center', marginLeft: space.xs },
+  input: {
+    ...type.body,
+    minHeight: TOUCH_MIN,
+    backgroundColor: colors.surfaceRaised,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: radius.md,
+    paddingHorizontal: space.md,
+  },
+  create: { marginTop: space.md },
 });

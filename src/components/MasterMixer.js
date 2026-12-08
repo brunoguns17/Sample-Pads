@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useSharedValue, useAnimatedStyle, useFrameCallback, runOnJS, withTiming } from 'react-native-reanimated';
-import { MIXER_WIDTH, PAD_MARGIN, MASTER_TOTAL_HEIGHT, FADER_TRACK_HEIGHT, KNOB_HEIGHT, FADER_MAX_TRAVEL } from '../constants/layout';
+import { MIXER_WIDTH, PAD_MARGIN, MASTER_TOTAL_HEIGHT, FADER_TRACK_HEIGHT, KNOB_HEIGHT, KNOB_WIDTH, FADER_MAX_TRAVEL } from '../constants/layout';
 import { FADER_LABELS, positionToDb, dbToPosition, dbToGain, formatDb } from '../constants/fader';
 import { useStore } from '../services/store';
 import SilentTouchable from './SilentTouchable';
@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
   },
   // Botão do fader no estilo do Reaper: tampa cinza com relevo e linha central
   knob: {
-    position: 'absolute', top: 0, width: 28, height: KNOB_HEIGHT, borderRadius: 3,
+    position: 'absolute', top: 0, width: KNOB_WIDTH, height: KNOB_HEIGHT, borderRadius: 4,
     backgroundColor: '#a3a3a3', borderWidth: 1,
     borderTopColor: '#dcdcdc', borderLeftColor: '#bdbdbd', borderRightColor: '#5e5e5e', borderBottomColor: '#4a4a4a',
     justifyContent: 'space-evenly', alignItems: 'center', elevation: 4,

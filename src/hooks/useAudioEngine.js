@@ -5,6 +5,9 @@ import { PAD_COUNT } from '../constants/metrics';
 import { useStore } from '../services/store';
 import { meterStart, meterStop, meterSetLevels } from '../services/meter';
 import * as Engine from '../../modules/sample-audio';
+import { padGainToLinear } from '../constants/padGain';
+import { normalizePad } from '../services/normalize';
+import { STOP_FADE_MS } from '../constants/fade';
 
 // Id de cada sample carregado no motor nativo (novo a cada carga: uma carga antiga atrasada
 // nunca sobrescreve a nova)
@@ -15,9 +18,15 @@ let nextSampleId = 1;
  * Cada pad com sample fica decodificado na memória (o começo, ou o arquivo inteiro se for curto);
  * tocar é um comando síncrono que vale no próximo bloco de áudio (alguns milissegundos).
  * O MASTER aplica ganho de verdade, inclusive acima de 0 dB; o motor avisa o nível e o clip.
+ * Cada pad tem seu volume (padGains). Parar e trocar de pad usam um fade curto (STOP_FADE_MS):
+ * o som anterior some aos poucos enquanto o novo começa no volume cheio; o 2º STOP durante o fade corta.
  */
+
+const fadeMs = () => STOP_FADE_MS;
+const padGainOf = (index) => padGainToLinear(useStore.getState().padGains[index] ?? 0);
 export function useAudioEngine() {
   const pads = useStore((state) => state.pads);
+  const padGains = useStore((state) => state.padGains);
   const setPlayingIndex = useStore((state) => state.setPlayingIndex);
   const setPads = useStore((state) => state.setPads);
 
@@ -25,6 +34,8 @@ export function useAudioEngine() {
   const loadedRef = useRef({});
   // Pad tocando agora. Ref (e não só estado) para dois toques rápidos não tocarem juntos.
   const playingIndexRef = useRef(null);
+  // Fim do fade do último STOP: um 2º STOP antes disso corta na hora
+  const stopFadeUntilRef = useRef(0);
 
   const setPlaying = useCallback((index) => {
     playingIndexRef.current = index;
@@ -46,7 +57,7 @@ export function useAudioEngine() {
     return () => {
       ended.remove();
       levels.remove();
-      Engine.stop();
+      Engine.stop(0);
       Object.values(loadedRef.current).forEach((entry) => Engine.unload(entry.id));
       loadedRef.current = {};
     };
@@ -67,6 +78,7 @@ export function useAudioEngine() {
           return false;
         }
         entry.loaded = true;
+        Engine.setSampleGain(entry.id, padGainOf(index));
         return true;
       })
       .catch((error) => {
@@ -93,7 +105,7 @@ export function useAudioEngine() {
       const index = Number(key);
       if (visiblePads[index] !== loadedRef.current[index].uri) {
         if (playingIndexRef.current === index) {
-          Engine.stop();
+          Engine.stop(0);
           setPlaying(null);
         }
         unloadPad(index);
@@ -105,48 +117,66 @@ export function useAudioEngine() {
     });
   }, [pads, setPlaying, loadPad]);
 
+  // Volume de cada pad: aplica na hora (inclusive no pad que está tocando)
+  useEffect(() => {
+    Object.entries(loadedRef.current).forEach(([key, entry]) => {
+      if (entry.loaded) Engine.setSampleGain(entry.id, padGainToLinear(padGains[Number(key)] ?? 0));
+    });
+  }, [padGains]);
+
   // Ganho linear do MASTER (0..~4 = até +12 dB); o motor faz a rampa, então pode chamar a cada quadro
   const handleVolumeChange = useCallback((gain) => {
     Engine.setGain(gain);
   }, []);
 
-  // Para tudo sem vibrar (usado ao abrir projeto, inclusive na inicialização do app)
+  // Para tudo na hora, sem vibrar (ao abrir projeto, inclusive na inicialização do app)
   const stopAllSounds = useCallback(() => {
-    Engine.stop();
+    Engine.stop(0);
     setPlaying(null);
   }, [setPlaying]);
 
-  // Botão STOP: vibra de propósito como confirmação
+  // Botão STOP: vibra de propósito como confirmação. Para com fade; apertar de novo durante o
+  // fade corta na hora (emergência).
   const stopAllAudio = useCallback(async () => {
     Vibration.vibrate(50);
-    stopAllSounds();
-  }, [stopAllSounds]);
+    const now = Date.now();
+    if (now < stopFadeUntilRef.current) {
+      Engine.stop(0);
+      stopFadeUntilRef.current = 0;
+    } else {
+      const ms = fadeMs();
+      Engine.stop(ms);
+      stopFadeUntilRef.current = ms > 0 ? now + ms : 0;
+    }
+    setPlaying(null);
+  }, [setPlaying]);
 
   const playAudio = useCallback(async (index) => {
     const uri = useStore.getState().pads[index];
     if (!uri) return;
 
-    // Tocar de novo no pad que está tocando: para (modo monofônico)
+    // Tocar de novo no pad que está tocando: para com fade (modo monofônico)
     if (playingIndexRef.current === index) {
-      Engine.stop();
+      Engine.stop(fadeMs());
       setPlaying(null);
       return;
     }
+    stopFadeUntilRef.current = 0;
 
     // Caminho rápido: sample pronto -> o comando nativo sai antes de qualquer atualização de tela
-    // (o pad anterior sai sozinho, com fade curto)
+    // (o pad anterior sai sozinho, com o fade escolhido: crossfade)
     const entry = loadPad(index, uri);
-    if (entry.loaded && Engine.play(entry.id)) {
+    if (entry.loaded && Engine.play(entry.id, fadeMs())) {
       setPlaying(index);
       return;
     }
 
-    // Ainda carregando: para o anterior agora e toca assim que ficar pronto
-    Engine.stop();
+    // Ainda carregando: tira o anterior (com fade) e toca assim que ficar pronto
+    Engine.stop(fadeMs());
     setPlaying(index);
     if (await entry.ready) {
       if (playingIndexRef.current !== index) return; // outro pad foi tocado enquanto carregava
-      if (Engine.play(entry.id)) return;
+      if (Engine.play(entry.id, 0)) return;
     }
     if (playingIndexRef.current !== index) return;
 
@@ -155,7 +185,7 @@ export function useAudioEngine() {
     const fresh = loadPad(index, uri);
     if (await fresh.ready) {
       if (playingIndexRef.current !== index) return;
-      if (Engine.play(fresh.id)) return;
+      if (Engine.play(fresh.id, 0)) return;
     }
     if (playingIndexRef.current === index) setPlaying(null);
     Alert.alert("Erro", "Falha na reprodução deste sample.");
@@ -180,20 +210,33 @@ export function useAudioEngine() {
       const state = useStore.getState();
       state.setPads(state.pads.map((p, i) => (i === index ? destinationUri : p)));
       state.setPadColors(state.padColors.map((c, i) => (i === index ? '#5DADE2' : c)));
+      state.setPadGain(index, 0); // sample novo começa no volume original
     } catch (e) {
       Alert.alert("Erro", "Falha ao carregar arquivo.");
+      return;
+    }
+    // Opção "Normalizar ao adicionar": mede o pico em segundo plano e ajusta o volume do pad
+    if (useStore.getState().normEnabled && useStore.getState().autoNormalize) {
+      const uri = useStore.getState().pads[index];
+      normalizePad(index, uri)
+        .then((result) => {
+          // Aviso na tela (com "Desfazer"): sample novo começa em 0 dB
+          if (result) useStore.getState().setNormalizeNotice({ index, before: 0, after: result.gainDb, limited: result.limited || result.clamped });
+        })
+        .catch((err) => console.warn(`Falha ao normalizar o pad ${index + 1}:`, err?.message));
     }
   }, []);
 
   const removeAudio = useCallback(async (index) => {
     const state = useStore.getState();
     if (playingIndexRef.current === index) {
-      Engine.stop();
+      Engine.stop(0);
       setPlaying(null);
     }
 
     setPads(state.pads.map((p, i) => (i === index ? null : p)));
     state.setPadColors(state.padColors.map((c, i) => (i === index ? '#222' : c)));
+    state.setPadGain(index, 0);
     // O arquivo NÃO é apagado aqui: o projeto salvo pode ainda usá-lo (ver selectAudio)
   }, [setPads, setPlaying]);
 

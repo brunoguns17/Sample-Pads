@@ -1,37 +1,31 @@
 import React from 'react';
-import { View, Text, Modal, StyleSheet } from 'react-native';
+import { View, StyleSheet } from 'react-native';
 import SilentTouchable from './SilentTouchable';
+import { Sheet } from './ui';
 import { COLOR_OPTIONS } from '../constants/colors';
+import { colors, space, radius } from '../constants/theme';
 
 export default function ColorPickerModal({ visible, onClose, onApplyColor }) {
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <View style={styles.modalOverlay}>
-        <View style={styles.colorPicker}>
-          <Text style={styles.modalTitle}>Escolha uma Cor</Text>
-          <View style={styles.colorGrid}>
-            {COLOR_OPTIONS.map((color, idx) => (
-              <SilentTouchable 
-                key={idx} 
-                style={[styles.colorOption, { backgroundColor: color }]} 
-                onPress={() => onApplyColor(color)} 
-              />
-            ))}
-          </View>
-          <SilentTouchable onPress={onClose}>
-            <Text style={styles.cancelButton}>Cancelar</Text>
-          </SilentTouchable>
-        </View>
+    <Sheet visible={visible} onClose={onClose} title="Cor do pad" closeLabel="Cancelar" width="86%" maxWidth={400} dismissOnScrim>
+      <View style={styles.colorGrid}>
+        {COLOR_OPTIONS.map((color, idx) => (
+          <SilentTouchable
+            key={idx}
+            style={[styles.colorOption, { backgroundColor: color }]}
+            onPress={() => onApplyColor(color)}
+            activeOpacity={0.6}
+            accessibilityRole="button"
+            accessibilityLabel={`Cor ${idx + 1}`}
+            hitSlop={2}
+          />
+        ))}
       </View>
-    </Modal>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  modalOverlay: { flex: 1, backgroundColor: '#000000bb', justifyContent: 'center', alignItems: 'center' },
-  modalTitle: { fontSize: 20, fontWeight: 'bold', marginBottom: 15, color: '#fff' },
-  cancelButton: { marginTop: 20, color: '#007BFF', fontSize: 16, padding: 10 },
-  colorPicker: { backgroundColor: '#333', padding: 20, borderRadius: 10, alignItems: 'center' },
-  colorGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center' },
-  colorOption: { width: 35, height: 35, margin: 5, borderRadius: 5, borderWidth: 1, borderColor: '#555' }
+  colorGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', marginTop: space.lg },
+  colorOption: { width: 44, height: 44, margin: space.xs + 2, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border },
 });

@@ -1,51 +1,68 @@
 import React from 'react';
-import { View, Text, Modal, StyleSheet } from 'react-native';
+import { View, Text, StyleSheet } from 'react-native';
 import SilentTouchable from './SilentTouchable';
+import { Sheet, Icon } from './ui';
+import { colors, space, radius, type, TOUCH_MIN } from '../constants/theme';
 
 // Menu de opções do pad (modo edição). Substitui o Alert, que no Android mostra no máximo 3 botões.
-export default function PadMenuModal({ padIndex, midiNote, midiSupported, onSelectColor, onMidiLearn, onRemove, onClose }) {
+export default function PadMenuModal({ padIndex, midiNote, midiSupported, padGainText, onSelectColor, onVolume, onMidiLearn, onRemove, onClose }) {
   const visible = padIndex !== null;
 
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <SilentTouchable style={styles.overlay} activeOpacity={1} onPress={onClose}>
-        <View style={styles.menu}>
-          <Text style={styles.title}>Pad {visible ? padIndex + 1 : ''}</Text>
+    <Sheet
+      visible={visible}
+      onClose={onClose}
+      title={`Pad ${visible ? padIndex + 1 : ''}`}
+      width="84%"
+      maxWidth={420}
+      dismissOnScrim
+      closeLabel="Cancelar"
+    >
+      <View style={styles.list}>
+        <Option icon="droplet" label="Selecionar cor" onPress={onSelectColor} />
+        <Option icon="volume-2" label="Volume do pad" detail={padGainText ? `atual: ${padGainText}` : null} onPress={onVolume} />
+        {midiSupported && (
+          <Option
+            icon="sliders"
+            label="Mapear MIDI"
+            detail={midiNote !== null ? (midiNote === 'não mapeado' ? midiNote : `atual: ${midiNote}`) : null}
+            onPress={onMidiLearn}
+          />
+        )}
+        <Option icon="trash-2" label="Remover música" onPress={onRemove} destructive last />
+      </View>
+    </Sheet>
+  );
+}
 
-          <SilentTouchable style={styles.option} onPress={onSelectColor}>
-            <Text style={styles.optionText}>🎨  Selecionar cor</Text>
-          </SilentTouchable>
-
-          {midiSupported && (
-            <SilentTouchable style={styles.option} onPress={onMidiLearn}>
-              <Text style={styles.optionText}>Mapear MIDI</Text>
-              {midiNote !== null && (
-                <Text style={styles.optionDetail}>{midiNote === 'não mapeado' ? midiNote : `atual: ${midiNote}`}</Text>
-              )}
-            </SilentTouchable>
-          )}
-
-          <SilentTouchable style={styles.option} onPress={onRemove}>
-            <Text style={[styles.optionText, styles.destructive]}>🗑  Remover música</Text>
-          </SilentTouchable>
-
-          <SilentTouchable style={styles.cancel} onPress={onClose}>
-            <Text style={styles.cancelText}>Cancelar</Text>
-          </SilentTouchable>
-        </View>
-      </SilentTouchable>
-    </Modal>
+function Option({ icon, label, detail, onPress, destructive, last }) {
+  const tint = destructive ? colors.danger : colors.text;
+  return (
+    <SilentTouchable
+      style={[styles.option, !last && styles.optionDivider]}
+      onPress={onPress}
+      activeOpacity={0.6}
+      accessibilityRole="button"
+    >
+      <View style={[styles.iconWrap, destructive && styles.iconWrapDanger]}>
+        <Icon name={icon} color={destructive ? colors.danger : colors.primary} />
+      </View>
+      <View style={styles.optionText}>
+        <Text style={[styles.optionLabel, { color: tint }]}>{label}</Text>
+        {detail ? <Text style={styles.optionDetail}>{detail}</Text> : null}
+      </View>
+      <Icon name="chevron-right" size={18} color={colors.textMuted} />
+    </SilentTouchable>
   );
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: '#000000bb', justifyContent: 'center', alignItems: 'center' },
-  menu: { width: '80%', backgroundColor: '#2c2c2c', borderRadius: 10, padding: 20 },
-  title: { color: '#fff', fontSize: 20, fontWeight: 'bold', textAlign: 'center', marginBottom: 10 },
-  option: { paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: '#444' },
-  optionText: { color: '#fff', fontSize: 16 },
-  optionDetail: { color: '#999', fontSize: 12, marginTop: 2 },
-  destructive: { color: '#E74C3C' },
-  cancel: { marginTop: 15, alignSelf: 'center', padding: 10 },
-  cancelText: { color: '#007BFF', fontSize: 16 },
+  list: { marginTop: space.lg, backgroundColor: colors.surfaceRaised, borderRadius: radius.md, overflow: 'hidden' },
+  option: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH_MIN + 8, paddingHorizontal: space.md, paddingVertical: space.sm },
+  optionDivider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  iconWrap: { width: 36, height: 36, borderRadius: radius.sm, backgroundColor: colors.primarySoft, alignItems: 'center', justifyContent: 'center', marginRight: space.md },
+  iconWrapDanger: { backgroundColor: colors.dangerSoft },
+  optionText: { flex: 1 },
+  optionLabel: { ...type.label },
+  optionDetail: { ...type.caption, marginTop: 2 },
 });

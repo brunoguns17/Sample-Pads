@@ -2,7 +2,7 @@ import { Dimensions, StatusBar } from 'react-native';
 
 /**
  * Tamanhos da tela principal, calculados uma vez pelo tamanho do aparelho (o app é só retrato).
- * A base (escala 1) é o layout original: pad 75x85, margem 8, MASTER com a largura de um pad.
+ * A base (escala 1) é o layout original: pad 75x85, margem 4, MASTER com a largura de um pad.
  * A escala é a maior que cabe na largura E na altura, limitada entre 0.7 (celular muito pequeno)
  * e 2 (tablet).
  */
@@ -12,7 +12,8 @@ export const STATUS_BAR_HEIGHT = StatusBar.currentHeight ?? 24;
 
 const BASE_PAD_WIDTH = 75;
 const BASE_PAD_HEIGHT = 85;
-const BASE_MARGIN = 8;
+// Espaço entre os pads (cada lado); menor = pads maiores
+const BASE_MARGIN = 4;
 const BASE_BUTTON_WIDTH = 100;
 const BASE_BUTTON_HEIGHT = 60;
 // O MASTER não encolhe abaixo disto: abaixo a escala, os medidores e o botão do fader não cabem
@@ -44,7 +45,7 @@ const scaled = (value) => Math.round(value * SCALE);
 
 export const PAD_WIDTH = scaled(BASE_PAD_WIDTH);
 export const PAD_HEIGHT = scaled(BASE_PAD_HEIGHT);
-export const PAD_MARGIN = Math.max(5, scaled(BASE_MARGIN));
+export const PAD_MARGIN = Math.max(3, scaled(BASE_MARGIN));
 export const MIXER_WIDTH = Math.max(MIN_MIXER_WIDTH, PAD_WIDTH);
 
 export const PAD_ICON_FONT = scaled(20);
@@ -61,5 +62,7 @@ export const LOGO_WIDTH = Math.round(LOGO_HEIGHT * 2.16);
 // Fader MASTER: mesma altura das 3 linhas de pads
 export const MASTER_TOTAL_HEIGHT = PAD_HEIGHT * 3 + PAD_MARGIN * 4;
 export const FADER_TRACK_HEIGHT = MASTER_TOTAL_HEIGHT - 65;
-export const KNOB_HEIGHT = 24;
+export const KNOB_HEIGHT = 30;
+// Largura do botão do fader: cabe na trilha (MASTER menos escala e medidores)
+export const KNOB_WIDTH = Math.max(28, Math.min(36, MIXER_WIDTH - 46));
 export const FADER_MAX_TRAVEL = FADER_TRACK_HEIGHT - KNOB_HEIGHT;

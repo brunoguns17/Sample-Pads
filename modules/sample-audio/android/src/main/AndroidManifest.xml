@@ -1,1 +1,8 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" />
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- Permite ligar o "Não perturbe" pelo app (o usuário concede nas configurações do sistema) -->
+  <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
+  <application>
+    <!-- Desliga o "Não perturbe" se o app for fechado arrastando nos recentes -->
+    <service android:name="expo.modules.sampleaudio.DndGuardService" android:exported="false" android:stopWithTask="false" />
+  </application>
+</manifest>

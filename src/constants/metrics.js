@@ -12,4 +12,7 @@ export const STORAGE_KEYS = {
   MIDI_ENABLED: '@SamplePads_MidiEnabled',
   FOOTSWITCH: '@SamplePads_Footswitch',
   BLUETOOTH_DEVICE: '@SamplePads_BluetoothMidiDevice',
+  AUTO_NORMALIZE: '@SamplePads_AutoNormalize',
+  NORMALIZE_OPTIONS: '@SamplePads_NormalizeOptions',
+  WAVEFORMS: '@SamplePads_Waveforms',
 };

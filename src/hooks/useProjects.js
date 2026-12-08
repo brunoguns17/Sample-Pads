@@ -4,6 +4,7 @@ import { StorageService } from '../services/storage';
 import { PAD_COUNT } from '../constants/metrics';
 import { useStore } from '../services/store';
 import { masterDbFromProject } from '../constants/fader';
+import { padGainsFromProject } from '../constants/padGain';
 
 // Chave especial guardada junto com os projetos (não pode ser usada como nome de projeto)
 const CURRENT_PROJECT_KEY = '@CurrentProjectName';
@@ -16,12 +17,16 @@ const fitToPadCount = (list, fill) =>
 export function useProjects(stopAllAudio) {
   const pads = useStore((state) => state.pads);
   const padColors = useStore((state) => state.padColors);
+  const padGains = useStore((state) => state.padGains);
+  const setPadGains = useStore((state) => state.setPadGains);
   const masterDb = useStore((state) => state.masterDb);
   
   const setPads = useStore((state) => state.setPads);
   const setPadColors = useStore((state) => state.setPadColors);
   const setMasterDb = useStore((state) => state.setMasterDb);
   const midiMap = useStore((state) => state.midiMap);
+  const silence = useStore((state) => state.silence);
+  const setSilence = useStore((state) => state.setSilence);
   const setMidiMap = useStore((state) => state.setMidiMap);
   const currentProjectName = useStore((state) => state.currentProjectName);
   const setCurrentProjectName = useStore((state) => state.setCurrentProjectName);
@@ -35,16 +40,19 @@ export function useProjects(stopAllAudio) {
     
     setPads(fitToPadCount(data?.pads, null));
     setPadColors(fitToPadCount(data?.padColors, '#222'));
+    setPadGains(padGainsFromProject(data));
     
     // CARREGA A POSIÇÃO ONDE O FADER ESTAVA (ou 0 se for projeto novo)
     setMasterDb(masterDbFromProject(data));
     setMidiMap(data?.midiMap || {});
+    // Projetos antigos não têm a opção: silenciam (padrão)
+    setSilence(data?.silence !== false);
 
     setCurrentProjectName(projectName || '');
 
     const all = await StorageService.getProjects();
     await StorageService.saveProjects({ ...all, [CURRENT_PROJECT_KEY]: projectName || '' });
-  }, [stopAllAudio, setPads, setPadColors, setMasterDb, setMidiMap, setCurrentProjectName]);
+  }, [stopAllAudio, setPads, setPadColors, setPadGains, setMasterDb, setMidiMap, setSilence, setCurrentProjectName]);
 
   useEffect(() => {
     const loadInitialData = async () => {
@@ -75,13 +83,24 @@ export function useProjects(stopAllAudio) {
       // SALVA A POSIÇÃO JUNTO COM O PROJETO
       const updatedProjects = { 
         ...allProjects, 
-        [currentProjectName]: { pads, padColors, masterDb, midiMap }
+        [currentProjectName]: { pads, padColors, padGains, masterDb, midiMap, silence }
       };
       await StorageService.saveProjects({ ...updatedProjects, [CURRENT_PROJECT_KEY]: currentProjectName });
       setAllProjects(updatedProjects);
       Alert.alert("Sucesso", "Projeto salvo!");
     } catch (error) { Alert.alert("Erro", "Falha ao salvar."); }
-  }, [currentProjectName, pads, padColors, masterDb, midiMap, allProjects]);
+  }, [currentProjectName, pads, padColors, padGains, masterDb, midiMap, silence, allProjects]);
+
+  // "Silenciar" do projeto: muda na hora e já fica salvo (só essa opção; o resto continua pelo SALVAR)
+  const saveProjectSilence = useCallback(async (enabled) => {
+    setSilence(enabled);
+    if (!currentProjectName || !allProjects[currentProjectName]) return;
+    const updatedProjects = { ...allProjects, [currentProjectName]: { ...allProjects[currentProjectName], silence: enabled } };
+    setAllProjects(updatedProjects);
+    try {
+      await StorageService.saveProjects({ ...updatedProjects, [CURRENT_PROJECT_KEY]: currentProjectName });
+    } catch (error) { Alert.alert("Erro", "Falha ao salvar a opção no projeto."); }
+  }, [currentProjectName, allProjects, setSilence]);
 
   const handleCreateProject = useCallback(async (closeModalCallback) => {
     const trimmedName = newProjectName.trim();
@@ -93,8 +112,10 @@ export function useProjects(stopAllAudio) {
     const newProjectData = { 
       pads: Array(PAD_COUNT).fill(null), 
       padColors: Array(PAD_COUNT).fill('#222'),
+      padGains: Array(PAD_COUNT).fill(0),
       masterDb: 0,
-      midiMap: {}
+      midiMap: {},
+      silence: true
     };
     const updated = { ...allProjects, [trimmedName]: newProjectData };
     
@@ -135,6 +156,6 @@ export function useProjects(stopAllAudio) {
 
   return {
     allProjects, newProjectName, setNewProjectName,
-    saveChanges, handleCreateProject, handleDeleteProject, loadProject
+    saveChanges, saveProjectSilence, handleCreateProject, handleDeleteProject, loadProject
   };
 }

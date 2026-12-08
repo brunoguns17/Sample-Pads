@@ -9,6 +9,11 @@ import Animated, {
 import { PAD_WIDTH, PAD_HEIGHT, PAD_MARGIN, PAD_ICON_FONT, PAD_NUMBER_FONT } from '../constants/layout';
 import { darkenColor } from '../constants/colors';
 import { useStore } from '../services/store';
+import Waveform from './Waveform';
+
+// Área da forma de onda dentro do pad (deixa espaço para o número no canto)
+const WAVE_WIDTH = Math.round(PAD_WIDTH * 0.82);
+const WAVE_HEIGHT = Math.round(PAD_HEIGHT * 0.52);
 
 const Pad = React.memo(({ idx, displayNum, onPadPress, isEditMode, midiActive }) => {
   const uri = useStore(state => state.pads[idx]);
@@ -50,7 +55,9 @@ const Pad = React.memo(({ idx, displayNum, onPadPress, isEditMode, midiActive })
           animatedStyle
         ]}
       >
-        <Text style={styles.padText}>{uri ? '🎵' : '+'}</Text>
+        {uri
+          ? <Waveform uri={uri} width={WAVE_WIDTH} height={WAVE_HEIGHT} />
+          : <Text style={styles.padText}>+</Text>}
         <Text style={styles.padNumber}>{displayNum}</Text>
       </Animated.View>
     </GestureDetector>

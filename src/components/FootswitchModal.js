@@ -1,6 +1,8 @@
 import React from 'react';
-import { View, Text, Modal, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, ActivityIndicator } from 'react-native';
 import SilentTouchable from './SilentTouchable';
+import { Sheet, Button, Icon, SectionLabel } from './ui';
+import { colors, space, radius, type, TOUCH_MIN } from '../constants/theme';
 import { PAD_COUNT } from '../constants/metrics';
 import { MIN_FOOTSWITCHES, MAX_FOOTSWITCHES } from '../constants/footswitch';
 import { formatTriggerKey, getPadForKey } from '../constants/midi';
@@ -16,138 +18,147 @@ export default function FootswitchModal({
   const deviceNames = devices.length > 0 ? devices.map((d) => d.name).join(', ') : 'Nenhum MIDI conectado';
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <View style={styles.overlay}>
-        <View style={styles.content}>
-          <Text style={styles.title}>Pedaleira</Text>
-          <Text style={styles.device} numberOfLines={2}>{deviceNames}</Text>
-          {detectedModel && (
-            <Text style={styles.detected}>
-              Modelo reconhecido: {detectedModel.name} ({detectedModel.footswitches} pedais)
-            </Text>
+    <Sheet visible={visible} onClose={onClose} title="MIDI CONFIG" subtitle={deviceNames} animationType="slide" width="92%" maxWidth={520}>
+      {detectedModel && (
+        <Text style={styles.detected}>
+          Modelo reconhecido: {detectedModel.name} ({detectedModel.footswitches} footswitches)
+        </Text>
+      )}
+
+      <ScrollView style={styles.body}>
+        {/* Conexão: USB é automático; Bluetooth precisa procurar e conectar uma vez */}
+        <SectionLabel style={styles.firstSection}>CONEXÃO</SectionLabel>
+        <View style={styles.group}>
+          <View style={styles.usbRow}>
+            <Icon name="link" size={18} color={colors.textSecondary} style={styles.inlineIcon} />
+            <Text style={styles.sectionHint}>USB: ligue o cabo (OTG) e o controlador conecta sozinho.</Text>
+          </View>
+          {bluetooth?.available && (
+            <>
+              <View style={styles.divider} />
+              <View style={styles.btHeader}>
+                <Icon name="bluetooth" size={18} color={colors.textSecondary} style={styles.inlineIcon} />
+                <Text style={styles.btLabel}>Bluetooth</Text>
+                <Button
+                  label={bluetooth.scanning ? 'Parar busca' : 'Procurar'}
+                  icon={bluetooth.scanning ? 'x' : 'search'}
+                  variant={bluetooth.scanning ? 'secondary' : 'primary'}
+                  compact
+                  onPress={bluetooth.scanning ? bluetooth.stopScan : bluetooth.startScan}
+                />
+              </View>
+              {bluetooth.scanning && (
+                <View style={styles.btScanning}>
+                  <ActivityIndicator size="small" color={colors.warning} />
+                  <Text style={[styles.sectionHint, styles.scanText]}>Procurando controladores MIDI… deixe o controlador ligado e perto.</Text>
+                </View>
+              )}
+              {bluetooth.error && <Text style={styles.btError}>{bluetooth.error}</Text>}
+              {mergeBluetoothList(bluetooth, devices).map((item) => {
+                const isConnected = bluetooth.connected.includes(item.address);
+                const isConnecting = bluetooth.connecting === item.address;
+                return (
+                  <View key={item.address} style={styles.btItem}>
+                    <Text style={styles.btName} numberOfLines={1}>{item.name}</Text>
+                    {isConnecting ? (
+                      <ActivityIndicator size="small" color={colors.warning} />
+                    ) : (
+                      <Button
+                        label={isConnected ? 'Desconectar' : 'Conectar'}
+                        variant={isConnected ? 'secondary' : 'success'}
+                        compact
+                        onPress={() => (isConnected ? bluetooth.disconnect(item.address) : bluetooth.connect(item.address, item.name))}
+                      />
+                    )}
+                  </View>
+                );
+              })}
+            </>
           )}
+        </View>
 
-          <ScrollView style={styles.body}>
-          {/* Conexão: USB é automático; Bluetooth precisa procurar e conectar uma vez */}
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Conexão</Text>
-            <Text style={styles.sectionHint}>USB: ligue o cabo (OTG) e a pedaleira conecta sozinha.</Text>
-            {bluetooth?.available && (
-              <>
-                <View style={styles.btHeader}>
-                  <Text style={styles.btLabel}>Bluetooth</Text>
-                  <SilentTouchable
-                    style={styles.btButton}
-                    onPress={bluetooth.scanning ? bluetooth.stopScan : bluetooth.startScan}
-                  >
-                    <Text style={styles.btButtonText}>{bluetooth.scanning ? 'Parar busca' : 'Procurar'}</Text>
-                  </SilentTouchable>
-                </View>
-                {bluetooth.scanning && (
-                  <View style={styles.btScanning}>
-                    <ActivityIndicator size="small" color="#F39C12" />
-                    <Text style={styles.sectionHint}>  Procurando pedaleiras… deixe a pedaleira ligada e perto.</Text>
-                  </View>
-                )}
-                {bluetooth.error && <Text style={styles.btError}>{bluetooth.error}</Text>}
-                {mergeBluetoothList(bluetooth, devices).map((item) => {
-                  const isConnected = bluetooth.connected.includes(item.address);
-                  const isConnecting = bluetooth.connecting === item.address;
-                  return (
-                    <View key={item.address} style={styles.btItem}>
-                      <Text style={styles.btName} numberOfLines={1}>{item.name}</Text>
-                      {isConnecting ? (
-                        <ActivityIndicator size="small" color="#F39C12" />
-                      ) : (
-                        <SilentTouchable
-                          style={[styles.btItemButton, isConnected && styles.btItemButtonConnected]}
-                          onPress={() => (isConnected ? bluetooth.disconnect(item.address) : bluetooth.connect(item.address, item.name))}
-                        >
-                          <Text style={styles.btItemButtonText}>{isConnected ? 'Desconectar' : 'Conectar'}</Text>
-                        </SilentTouchable>
-                      )}
-                    </View>
-                  );
-                })}
-              </>
-            )}
-          </View>
-
-          <View style={styles.countRow}>
-            <Text style={styles.countLabel}>Footswitches</Text>
-            <SilentTouchable
-              style={[styles.countButton, config.count <= MIN_FOOTSWITCHES && styles.disabled]}
-              disabled={config.count <= MIN_FOOTSWITCHES}
-              onPress={() => onChangeCount(config.count - 1)}
-            >
-              <Text style={styles.countButtonText}>−</Text>
-            </SilentTouchable>
-            <Text style={styles.countValue}>{config.count}</Text>
-            <SilentTouchable
-              style={[styles.countButton, config.count >= MAX_FOOTSWITCHES && styles.disabled]}
-              disabled={config.count >= MAX_FOOTSWITCHES}
-              onPress={() => onChangeCount(config.count + 1)}
-            >
-              <Text style={styles.countButtonText}>+</Text>
-            </SilentTouchable>
-          </View>
-
-          <View>
-            {Array.from({ length: config.count }, (_, pedal) => {
-              const key = config.keys[pedal];
-              const assignedPad = key !== null ? getPadForKey(midiMap, key) : null;
-              const isLearning = learningIndex === pedal;
-              return (
-                <View key={pedal} style={[styles.pedal, isLearning && styles.pedalLearning]}>
-                  <View style={styles.pedalHeader}>
-                    <Text style={styles.pedalName}>Pedal {pedal + 1}</Text>
-                    <Text style={styles.pedalKey}>
-                      {isLearning ? 'Pise no pedal…' : key !== null ? formatTriggerKey(key) : 'não configurado'}
-                    </Text>
-                    <SilentTouchable
-                      style={styles.learnButton}
-                      onPress={() => (isLearning ? onCancelLearn() : onLearn(pedal))}
-                    >
-                      <Text style={styles.learnButtonText}>{isLearning ? 'Cancelar' : key !== null ? 'Refazer' : 'Configurar'}</Text>
-                    </SilentTouchable>
-                  </View>
-
-                  {key !== null && !isLearning && (
-                    <View style={styles.padChips}>
-                      <SilentTouchable
-                        style={[styles.chip, assignedPad === null && styles.chipSelected]}
-                        onPress={() => onAssignPad(pedal, null)}
-                      >
-                        <Text style={styles.chipText}>—</Text>
-                      </SilentTouchable>
-                      {Array.from({ length: PAD_COUNT }, (_, pad) => (
-                        <SilentTouchable
-                          key={pad}
-                          style={[styles.chip, !pads[pad] && styles.chipEmpty, assignedPad === pad && styles.chipSelected]}
-                          onPress={() => onAssignPad(pedal, pad)}
-                        >
-                          <Text style={styles.chipText}>{pad + 1}</Text>
-                        </SilentTouchable>
-                      ))}
-                    </View>
-                  )}
-                </View>
-              );
-            })}
-          </View>
-
-          <Text style={styles.hint}>
-            Toque em "Configurar" e pise no pedal; depois escolha o pad que ele dispara.
-            O pad escolhido vale para o projeto aberto: toque em SALVAR para guardar.
-          </Text>
-          </ScrollView>
-
-          <SilentTouchable style={styles.closeButton} onPress={onClose}>
-            <Text style={styles.closeButtonText}>Fechar</Text>
+        <SectionLabel>CONFIGURAÇÃO MIDI</SectionLabel>
+        <View style={styles.countRow}>
+          <Text style={styles.countLabel}>Footswitches</Text>
+          <SilentTouchable
+            style={[styles.countButton, config.count <= MIN_FOOTSWITCHES && styles.disabled]}
+            disabled={config.count <= MIN_FOOTSWITCHES}
+            onPress={() => onChangeCount(config.count - 1)}
+            accessibilityRole="button"
+            accessibilityLabel="Menos footswitches"
+          >
+            <Icon name="minus" size={20} />
+          </SilentTouchable>
+          <Text style={styles.countValue}>{config.count}</Text>
+          <SilentTouchable
+            style={[styles.countButton, config.count >= MAX_FOOTSWITCHES && styles.disabled]}
+            disabled={config.count >= MAX_FOOTSWITCHES}
+            onPress={() => onChangeCount(config.count + 1)}
+            accessibilityRole="button"
+            accessibilityLabel="Mais footswitches"
+          >
+            <Icon name="plus" size={20} />
           </SilentTouchable>
         </View>
-      </View>
-    </Modal>
+
+        <View style={styles.group}>
+          {Array.from({ length: config.count }, (_, pedal) => {
+            const key = config.keys[pedal];
+            const assignedPad = key !== null ? getPadForKey(midiMap, key) : null;
+            const isLearning = learningIndex === pedal;
+            return (
+              <View key={pedal} style={[styles.pedal, pedal > 0 && styles.pedalDivider, isLearning && styles.pedalLearning]}>
+                <View style={styles.pedalHeader}>
+                  <View style={styles.pedalText}>
+                    <Text style={styles.pedalName}>Footswitch {pedal + 1}</Text>
+                    <Text style={[styles.pedalKey, isLearning && styles.pedalKeyLearning]}>
+                      {isLearning ? 'Pise no footswitch…' : key !== null ? formatTriggerKey(key) : 'não configurado'}
+                    </Text>
+                  </View>
+                  <Button
+                    label={isLearning ? 'Cancelar' : key !== null ? 'Refazer' : 'Configurar'}
+                    variant={isLearning ? 'secondary' : 'warning'}
+                    compact
+                    onPress={() => (isLearning ? onCancelLearn() : onLearn(pedal))}
+                  />
+                </View>
+
+                {key !== null && !isLearning && (
+                  <View style={styles.padChips}>
+                    <SilentTouchable
+                      style={[styles.chip, assignedPad === null && styles.chipSelected]}
+                      onPress={() => onAssignPad(pedal, null)}
+                      accessibilityRole="radio"
+                      accessibilityLabel="Nenhum pad"
+                      accessibilityState={{ checked: assignedPad === null }}
+                    >
+                      <Text style={styles.chipText}>—</Text>
+                    </SilentTouchable>
+                    {Array.from({ length: PAD_COUNT }, (_, pad) => (
+                      <SilentTouchable
+                        key={pad}
+                        style={[styles.chip, !pads[pad] && styles.chipEmpty, assignedPad === pad && styles.chipSelected]}
+                        onPress={() => onAssignPad(pedal, pad)}
+                        accessibilityRole="radio"
+                        accessibilityLabel={`Pad ${pad + 1}`}
+                        accessibilityState={{ checked: assignedPad === pad }}
+                      >
+                        <Text style={styles.chipText}>{pad + 1}</Text>
+                      </SilentTouchable>
+                    ))}
+                  </View>
+                )}
+              </View>
+            );
+          })}
+        </View>
+
+        <Text style={styles.hint}>
+          Toque em "Configurar" e pise no footswitch; depois escolha o pad que ele dispara.
+          O pad escolhido vale para o projeto aberto: toque em SALVAR para guardar.
+        </Text>
+      </ScrollView>
+    </Sheet>
   );
 }
 
@@ -164,45 +175,38 @@ function mergeBluetoothList(bluetooth, devices) {
 }
 
 const styles = StyleSheet.create({
-  overlay: { flex: 1, backgroundColor: '#000000bb', justifyContent: 'center', alignItems: 'center' },
-  content: { backgroundColor: '#2c2c2c', padding: 20, borderRadius: 10, width: '92%', maxHeight: '88%' },
-  title: { color: '#fff', fontSize: 20, fontWeight: 'bold', textAlign: 'center' },
-  device: { color: '#aaa', fontSize: 13, textAlign: 'center', marginTop: 4 },
-  detected: { color: '#28B463', fontSize: 12, textAlign: 'center', marginTop: 2 },
-  countRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginVertical: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#444' },
-  countLabel: { color: '#fff', fontSize: 16, marginRight: 14 },
-  countButton: { width: 40, height: 40, borderRadius: 20, backgroundColor: '#555', justifyContent: 'center', alignItems: 'center' },
-  countButtonText: { color: '#fff', fontSize: 22, fontWeight: 'bold' },
-  countValue: { color: '#fff', fontSize: 20, fontWeight: 'bold', width: 44, textAlign: 'center' },
+  detected: { ...type.caption, color: colors.success, textAlign: 'center', marginTop: space.xs },
+  body: { flexGrow: 0, marginTop: space.sm },
+  firstSection: { marginTop: space.md },
+  group: { backgroundColor: colors.surfaceRaised, borderRadius: radius.md, paddingHorizontal: space.md, overflow: 'hidden' },
+  divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  inlineIcon: { marginRight: space.sm },
+  usbRow: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH_MIN },
+  sectionHint: { ...type.caption, flex: 1 },
+  btHeader: { flexDirection: 'row', alignItems: 'center', minHeight: TOUCH_MIN + 8 },
+  btLabel: { ...type.label, flex: 1 },
+  btScanning: { flexDirection: 'row', alignItems: 'center', paddingBottom: space.sm },
+  scanText: { marginLeft: space.sm },
+  btError: { ...type.caption, color: colors.danger, paddingBottom: space.sm },
+  btItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', minHeight: TOUCH_MIN + 4, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  btName: { ...type.body, flex: 1, marginRight: space.md },
+  countRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', marginBottom: space.md },
+  countLabel: { ...type.label, marginRight: space.lg },
+  countButton: { width: TOUCH_MIN, height: TOUCH_MIN, borderRadius: TOUCH_MIN / 2, backgroundColor: colors.surfaceRaised, borderWidth: 1, borderColor: colors.border, justifyContent: 'center', alignItems: 'center' },
+  countValue: { ...type.title, ...type.mono, width: 52, textAlign: 'center' },
   disabled: { opacity: 0.3 },
-  body: { flexGrow: 0 },
-  section: { paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#444', marginTop: 10 },
-  sectionTitle: { color: '#fff', fontSize: 15, fontWeight: 'bold', marginBottom: 4 },
-  sectionHint: { color: '#999', fontSize: 12 },
-  btHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 10 },
-  btLabel: { color: '#fff', fontSize: 14 },
-  btButton: { backgroundColor: '#007BFF', paddingVertical: 6, paddingHorizontal: 12, borderRadius: 6 },
-  btButtonText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
-  btScanning: { flexDirection: 'row', alignItems: 'center', marginTop: 8 },
-  btError: { color: '#E74C3C', fontSize: 12, marginTop: 8 },
-  btItem: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 8 },
-  btName: { color: '#fff', fontSize: 14, flex: 1, marginRight: 10 },
-  btItemButton: { backgroundColor: '#28B463', paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6 },
-  btItemButtonConnected: { backgroundColor: '#555' },
-  btItemButtonText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
-  pedal: { paddingVertical: 10, borderTopWidth: 1, borderTopColor: '#444' },
-  pedalLearning: { backgroundColor: '#F39C1222' },
+  pedal: { paddingVertical: space.md },
+  pedalDivider: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
+  pedalLearning: { backgroundColor: colors.warningSoft, marginHorizontal: -space.md, paddingHorizontal: space.md },
   pedalHeader: { flexDirection: 'row', alignItems: 'center' },
-  pedalName: { color: '#fff', fontSize: 15, fontWeight: 'bold', width: 70 },
-  pedalKey: { color: '#aaa', fontSize: 13, flex: 1 },
-  learnButton: { backgroundColor: '#F39C12', paddingVertical: 6, paddingHorizontal: 10, borderRadius: 6 },
-  learnButtonText: { color: '#000', fontSize: 12, fontWeight: 'bold' },
-  padChips: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 8 },
-  chip: { width: 28, height: 28, borderRadius: 6, backgroundColor: '#444', justifyContent: 'center', alignItems: 'center', marginRight: 4, marginTop: 4 },
+  pedalText: { flex: 1, marginRight: space.md },
+  pedalName: { ...type.label },
+  pedalKey: { ...type.caption, marginTop: 2 },
+  pedalKeyLearning: { color: colors.warning },
+  padChips: { flexDirection: 'row', flexWrap: 'wrap', marginTop: space.sm },
+  chip: { width: 40, height: 40, borderRadius: radius.sm, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, justifyContent: 'center', alignItems: 'center', marginRight: space.xs + 2, marginTop: space.xs + 2 },
   chipEmpty: { opacity: 0.45 },
-  chipSelected: { backgroundColor: '#28B463', opacity: 1 },
-  chipText: { color: '#fff', fontSize: 12, fontWeight: 'bold' },
-  hint: { color: '#888', fontSize: 11, marginTop: 10, textAlign: 'center' },
-  closeButton: { marginTop: 14, alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 25, borderRadius: 8, backgroundColor: '#E74C3C' },
-  closeButtonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' },
+  chipSelected: { backgroundColor: colors.primary, borderColor: colors.primary, opacity: 1 },
+  chipText: { ...type.label, fontSize: 14 },
+  hint: { ...type.caption, color: colors.textMuted, marginTop: space.md, textAlign: 'center' },
 });

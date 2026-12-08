@@ -52,6 +52,12 @@ test('preferências do aparelho', async () => {
   assert.deepEqual(await StorageService.getFootswitchConfig(), { count: 4 });
 });
 
+test('normalizar ao adicionar: ligado por padrão', async () => {
+  assert.equal(await StorageService.getAutoNormalize(), true);
+  await StorageService.setAutoNormalize(false);
+  assert.equal(await StorageService.getAutoNormalize(), false);
+});
+
 test('projetos: salvar e ler', async () => {
   assert.deepEqual(await StorageService.getProjects(), {});
   await StorageService.saveProjects({ a: { pads: [] } });

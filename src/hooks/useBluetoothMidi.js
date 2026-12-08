@@ -27,7 +27,7 @@ const withTimeout = (promise, ms) => Promise.race([
 
 const ERROR_MESSAGES = {
   disabled: 'Ligue o Bluetooth do celular e tente de novo.',
-  permission: 'Permita o acesso ao Bluetooth (dispositivos próximos) para procurar a pedaleira.',
+  permission: 'Permita o acesso ao Bluetooth (dispositivos próximos) para procurar o controlador MIDI.',
   unavailable: 'Este aparelho não tem Bluetooth.',
 };
 
@@ -70,7 +70,7 @@ export function useBluetoothMidi(enabled) {
       setSaved(device);
       await StorageService.setBluetoothDevice(device);
     } catch (e) {
-      if (!silent) setError(`Não foi possível conectar a "${name || address}". Verifique se a pedaleira está ligada e perto.`);
+      if (!silent) setError(`Não foi possível conectar a "${name || address}". Verifique se o controlador está ligado e perto.`);
     } finally {
       setConnecting(null);
       refreshConnected();

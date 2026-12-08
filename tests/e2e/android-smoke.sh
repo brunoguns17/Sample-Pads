@@ -26,11 +26,17 @@ center_id() {
   dump | grep -oE "resource-id=\"$1\"[^>]*bounds=\"[^\"]+\"" | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' |
     tr '[],' '   ' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}'
 }
+# Toque duplo: os dois toques no mesmo comando (dois "adb shell" separados podem passar dos 300 ms)
+dtap() { "$ADB" shell "input tap $1 $2; input tap $1 $2"; }
 # Quantos pads estão tocando (o pad tocando fica "selected")
 playing() { dump | grep -oE 'resource-id="pad-[0-9]"[^>]*selected="true"' | wc -l | tr -d ' '; }
 
 echo "== Sample Pads: teste no aparelho =="
 "$ADB" logcat -c
+# Pedido de permissão do "Não perturbe" ao abrir o app (aparelho sem a permissão)
+has_text "Silenciar ligações e notificações" && tap_text "AGORA NÃO" 1
+# Clip aceso de uma execução anterior: o cabeçalho mostra "CLIP" no lugar de "MASTER"
+dump | grep -q 'text="CLIP +' && tap_text "CLIP [^\"]*" 1
 
 echo "[1] Tela principal"
 has_text "MASTER" && ok "fader MASTER visível" || fail "fader MASTER não apareceu"
@@ -44,6 +50,7 @@ PAD1=$(center_id "pad-1")
 "$ADB" logcat -c
 "$ADB" shell input tap $PAD1; sleep 1.5
 engine_log | grep -q " play " && ok "pad 1 tocou (motor nativo)" || fail "pad 1 não tocou"
+"$ADB" shell dumpsys audio | grep -A3 "Focus stack" | grep "pack: $PKG" | grep -q "PAUSES_ON_DUCKABLE_LOSS" && ok "app tem o foco de áudio (outros apps pausam; notificação não abaixa)" || fail "foco de áudio não concedido"
 "$ADB" logcat -c
 "$ADB" shell input tap $PAD1; sleep 5
 engine_log | grep -q " stop" && ok "segundo toque parou o pad" || fail "segundo toque não parou"
@@ -67,13 +74,13 @@ MX=$(( FX - 15 * DENS / 160 ))
 "$ADB" shell input swipe $FX $((FY + 250)) $FX $((FY + 400)) 600; sleep 1
 AFTER=$(readout)
 [ "$BEFORE" != "$AFTER" ] && ok "arrastar muda o volume ($BEFORE -> $AFTER)" || fail "arrastar não mudou ($BEFORE)"
-"$ADB" shell input tap $TX $((FY + 300)); "$ADB" shell input tap $TX $((FY + 300)); sleep 1
+dtap $TX $((FY + 300)); sleep 1
 [ "$(readout)" = "0.00dB" ] && ok "toque duplo volta a 0 dB" || fail "toque duplo: $(readout)"
 "$ADB" shell input swipe $FX $((FY + 250)) $FX $((FY + 400)) 600; sleep 1
 BEFORE=$(readout)
-"$ADB" shell input tap $MX $((FY + 300)); "$ADB" shell input tap $MX $((FY + 300)); sleep 1
+dtap $MX $((FY + 300)); sleep 1
 [ "$(readout)" = "$BEFORE" ] && ok "toque duplo fora do fader não mexe ($BEFORE)" || fail "toque duplo nos medidores mudou: $BEFORE -> $(readout)"
-"$ADB" shell input tap $TX $((FY + 300)); "$ADB" shell input tap $TX $((FY + 300)); sleep 1
+dtap $TX $((FY + 300)); sleep 1
 
 echo "[4b] Ganho acima de 0 dB e clip"
 "$ADB" shell input swipe $FX $((FY + 300)) $FX $((FY - 300)) 400; sleep 1
@@ -83,34 +90,86 @@ echo "[4b] Ganho acima de 0 dB e clip"
 dump | grep -q 'text="CLIP +' && ok "clip aparece no MASTER (e fica aceso)" || fail "clip não apareceu (sample baixo demais?)"
 tap_text "CLIP [^\"]*" 1
 has_text "MASTER" && ok "toque no clip zera" || fail "clip não zerou"
-"$ADB" shell input tap $TX $((FY + 300)); "$ADB" shell input tap $TX $((FY + 300)); sleep 1
+dtap $TX $((FY + 300)); sleep 1
 [ "$(readout)" = "0.00dB" ] && ok "toque duplo volta a 0 dB" || fail "toque duplo: $(readout)"
 # O botão tem que estar MESMO no 0 dB (não no topo): um arrasto curto para baixo fica logo abaixo de 0
 "$ADB" shell input swipe $FX $((FY + 300)) $FX $((FY + 330)) 300; sleep 1
 NEAR=$(readout)
 awk -v v="${NEAR%dB}" 'BEGIN { exit !(v < 0 && v > -4) }' && ok "botão ficou no 0 dB ($NEAR após arrasto curto)" || fail "botão fora do 0 dB após toque duplo ($NEAR)"
-"$ADB" shell input tap $TX $((FY + 300)); "$ADB" shell input tap $TX $((FY + 300)); sleep 1
+dtap $TX $((FY + 300)); sleep 1
+
+echo "[4c] Tela ligada e STOP com fade de 0,3 s"
+"$ADB" shell dumpsys window | grep -q "KEEP_SCREEN_ON" && ok "tela fica sempre ligada" || fail "tela pode apagar (sem KEEP_SCREEN_ON)"
+dump | grep -q 'text="FADE: ' && fail "botão de FADE ainda aparece" || ok "sem botão de FADE abaixo do STOP"
+"$ADB" shell input tap $PAD1; sleep 1.5
+"$ADB" logcat -c
+tap_text "STOP" 2
+engine_log | grep -q "stop fade=300" && ok "STOP para com fade de 0,3 s" || fail "STOP sem o fade de 0,3 s ($(engine_log | grep -oE 'stop fade=[0-9]+' | tail -1))"
 
 echo "[5] Modo edição e menu do pad"
 tap_text "EDITAR"
 has_text "PRONTO" && ok "modo edição ligado" || fail "EDITAR não virou PRONTO"
 "$ADB" shell input tap $PAD1; sleep 1
 has_text "Pad 1" && ok "menu do pad abriu" || fail "menu do pad não abriu"
+tap_text "[^\"]*Volume do pad" 1
+has_text "Volume do Pad 1" && ok "janela de volume do pad abriu" || fail "janela de volume não abriu"
+tap_text "0 dB" 1
+tap_text "\+1 dB" 1
+has_text "+1.0 dB" && ok "+1 dB muda o volume do pad" || fail "volume do pad: $(dump | grep -oE 'text="[+-]?[0-9.]+ dB"' | head -1)"
+tap_text "0 dB" 1
+has_text "0.0 dB" && ok "0 dB volta ao original" || fail "0 dB não voltou"
+tap_text "Fechar" 1
+"$ADB" shell input tap $PAD1; sleep 1
 tap_text "Cancelar"
 tap_text "PRONTO"
 has_text "EDITAR" && ok "modo edição desligado" || fail "PRONTO não voltou para EDITAR"
 
-echo "[6] MIDI"
-MIDI_WAS_ON=0; dump | grep -q "MIDI CONFIG" && MIDI_WAS_ON=1
-SWITCH=$(center "MIDI"); SX=$(( $(echo $SWITCH | cut -d' ' -f1) + 120 )); SY=$(echo $SWITCH | cut -d' ' -f2)
-[ $MIDI_WAS_ON -eq 0 ] && { "$ADB" shell input tap $SX $SY; sleep 1; }
-dump | grep -q "MIDI CONFIG" && ok "MIDI ligado mostra MIDI CONFIG" || fail "MIDI CONFIG não apareceu"
-tap_text "[^\"]*MIDI CONFIG" 2
-has_text "Pedaleira" && ok "configuração da pedaleira abriu" || fail "configuração não abriu"
+echo "[5b] Ajustes: normalizar e Não perturbe"
+"$ADB" shell cmd notification allow_dnd $PKG >/dev/null 2>&1
+# Modo do "Não perturbe" no sistema: 0 = desligado (só os dígitos: o adb devolve \r no fim)
+zen() { "$ADB" shell settings get global zen_mode | tr -dc '0-9'; }
+ZEN0=$(zen)
+c=$(center_id "menu-button"); [ -n "$c" ] && "$ADB" shell input tap $c; sleep 1.5; tap_text "Ajustes" 1.5
+has_text "Ajustes" && ok "ajustes abriram" || fail "ajustes não abriram"
+has_text "Normalizar ao adicionar" && ok "opção normalizar ao adicionar" || fail "sem a opção normalizar ao adicionar"
+tap_text "Normalizar todos os pads" 1
+# A análise do arquivo pode demorar no emulador: espera o resultado (até 20 s)
+for i in $(seq 1 20); do has_text "Normalização concluída" && break; sleep 1; done
+has_text "Normalização concluída" && ok "normalizar todos mostra o resultado ($(dump | grep -oE 'text="[0-9]+ pads? ajustados? [^"]*' | cut -d'"' -f2))" || fail "normalizar todos não mostrou o resultado"
+# O resultado fica no fim da rolagem: sobe a tela para o Desfazer ficar visível
+"$ADB" shell input swipe 540 1700 540 900 300; sleep 1
+tap_text "Desfazer" 1
+has_text "Normalização desfeita" && ok "desfazer volta os volumes de antes" || fail "desfazer não funcionou"
+has_text "Silenciar ligações e notificações" && ok "opção silenciar ligações e notificações" || fail "sem a opção de silenciar"
+tap_text "Fechar" 1
+has_text "EDITAR" && ok "ajustes fecharam" || fail "ajustes não fecharam"
+# "Não perturbe" automático: ligado com o app na frente, volta como estava ao sair
+if [ "$ZEN0" = "0" ] || "$ADB" logcat -d -s SampleAudio:D | grep -q "dnd on"; then
+  "$ADB" shell input keyevent KEYCODE_HOME; sleep 3
+  [ "$(zen)" = "0" ] && ok "fora do app: Não perturbe volta a desligado" || fail "fora do app o Não perturbe continuou ($(zen))"
+  "$ADB" shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 3
+  [ "$(zen)" != "0" ] && ok "app aberto: Não perturbe ligado sozinho ($(zen))" || fail "app aberto e o Não perturbe não ligou"
+  "$ADB" shell dumpsys notification | grep -m1 -oE "allowCalls=[a-z]+" | grep -q "allowCalls=false" && ok "ligações bloqueadas com o app aberto" || fail "ligações ainda permitidas ($("$ADB" shell dumpsys notification | grep -m1 -oE 'allowCalls=[a-z]+'))"
+else
+  ok "Não perturbe já estava ligado pelo usuário: o app não mexe"
+fi
+
+echo "[6] MIDI (chave e MIDI CONFIG no menu)"
+open_menu() { local c; c=$(center_id "menu-button"); [ -n "$c" ] && "$ADB" shell input tap $c; sleep 1.5; }
+MIDI_WAS_ON=0; has_text "MIDI ligado" && MIDI_WAS_ON=1
+open_menu
+[ $MIDI_WAS_ON -eq 0 ] && tap_text "MIDI" 1
+has_text "MIDI CONFIG" && ok "MIDI ligado mostra MIDI CONFIG no menu" || fail "MIDI CONFIG não apareceu no menu"
+tap_text "MIDI CONFIG" 2
+has_text "CONFIGURAÇÃO MIDI" && ok "MIDI CONFIG abriu" || fail "configuração não abriu"
 tap_text "Fechar"
-"$ADB" shell input tap $SX $SY; sleep 1
+has_text "MIDI ligado" && ok "cabeçalho avisa que o MIDI está ligado" || fail "aviso de MIDI ligado não apareceu"
+open_menu
+tap_text "MIDI" 1
 dump | grep -q "MIDI CONFIG" && fail "MIDI desligado ainda mostra CONFIG" || ok "MIDI desligado esconde CONFIG"
-[ $MIDI_WAS_ON -eq 1 ] && { "$ADB" shell input tap $SX $SY; sleep 1; }
+tap_text "Fechar" 1
+has_text "MIDI ligado" && fail "aviso continua com o MIDI desligado" || ok "aviso some com o MIDI desligado"
+[ $MIDI_WAS_ON -eq 1 ] && { open_menu; tap_text "MIDI" 1; tap_text "Fechar" 1; }
 
 echo "[7] Toque rápido em sequência (10x)"
 for i in $(seq 1 10); do "$ADB" shell input tap $PAD1; done; sleep 1.5
