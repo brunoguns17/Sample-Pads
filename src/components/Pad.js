@@ -11,7 +11,7 @@ import { PAD_WIDTH, PAD_HEIGHT, PAD_MARGIN } from '../constants/metrics';
 import { darkenColor } from '../constants/colors';
 import { useStore } from '../services/store';
 
-const Pad = React.memo(({ idx, displayNum, onPadPress, onPadLongPress }) => {
+const Pad = React.memo(({ idx, displayNum, onPadPress, isEditMode }) => {
   const uri = useStore(state => state.pads[idx]);
   const baseColor = useStore(state => state.padColors[idx]);
   const isPlaying = useStore(state => state.playingIndex === idx);
@@ -23,19 +23,12 @@ const Pad = React.memo(({ idx, displayNum, onPadPress, onPadLongPress }) => {
     .onBegin(() => {
       // Efeito visual: reduz a opacidade instantaneamente ao tocar
       opacity.value = withTiming(0.4, { duration: 50 });
-      // Disparo imediato do som
+      // Disparo imediato: toca o som (modo normal) ou abre o menu (modo edição)
       runOnJS(onPadPress)(idx);
     })
     .onFinalize(() => {
       // Retorna a opacidade ao normal quando soltar
       opacity.value = withTiming(1, { duration: 150 });
-    })
-    .runOnJS(true);
-
-  const longPressGesture = Gesture.LongPress()
-    .minDuration(500)
-    .onStart(() => {
-      runOnJS(onPadLongPress)(idx);
     })
     .runOnJS(true);
 
@@ -45,11 +38,12 @@ const Pad = React.memo(({ idx, displayNum, onPadPress, onPadLongPress }) => {
   }));
 
   return (
-    <GestureDetector gesture={Gesture.Exclusive(longPressGesture, tapGesture)}>
-      <Animated.View 
+    <GestureDetector gesture={tapGesture}>
+      <Animated.View
         style={[
-          styles.pad, 
+          styles.pad,
           { backgroundColor: isPlaying ? darkenColor(baseColor) : baseColor },
+          isEditMode && styles.padEditMode,
           animatedStyle
         ]}
       >
@@ -68,6 +62,11 @@ const styles = StyleSheet.create({
     borderRadius: 10, 
     justifyContent: 'center', 
     alignItems: 'center' 
+  },
+  padEditMode: {
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: '#F39C12'
   },
   padText: { fontSize: 20, color: '#fff' },
   padNumber: { 

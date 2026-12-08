@@ -20,6 +20,8 @@ export default function App() {
   const [colorPickerVisible, setColorPickerVisible] = useState(false);
   const [selectedPadIndex, setSelectedPadIndex] = useState(null);
   const [isProjectModalVisible, setProjectModalVisible] = useState(false);
+  // Modo edição: tocar num pad abre o menu em vez de tocar o som
+  const [isEditMode, setEditMode] = useState(false);
 
   // Buscando Nomes e Funções Globais da nossa Loja Zustand
   const currentProjectName = useStore((state) => state.currentProjectName);
@@ -30,23 +32,23 @@ export default function App() {
   const { allProjects, newProjectName, setNewProjectName, saveChanges, handleCreateProject, handleDeleteProject, loadProject } = useProjects(stopAllAudio);
 
   // Interações de UI
-  const handlePadPress = useCallback(async (idx) => {
-    if (pads[idx]) {
-      playAudio(idx);
-    } else {
-      const result = await DocumentPicker.getDocumentAsync({ type: 'audio/*', copyToCacheDirectory: true });
-      selectAudio(result, idx);
-    }
-  }, [pads, playAudio, selectAudio]);
-
-  const handlePadLongPress = useCallback((idx) => {
-    if (!pads[idx]) return;
+  const openPadMenu = useCallback((idx) => {
     Alert.alert('Opções do Pad', 'Escolha uma ação:', [
       { text: 'Cancelar' },
       { text: '🎨 Selecionar Cor', onPress: () => { setSelectedPadIndex(idx); setColorPickerVisible(true); } },
       { text: '🗑 Remover Música', onPress: () => removeAudio(idx), style: 'destructive' },
     ], { cancelable: true });
-  }, [pads, removeAudio]);
+  }, [removeAudio]);
+
+  const handlePadPress = useCallback(async (idx) => {
+    if (pads[idx]) {
+      if (isEditMode) openPadMenu(idx);
+      else playAudio(idx);
+    } else {
+      const result = await DocumentPicker.getDocumentAsync({ type: 'audio/*', copyToCacheDirectory: true });
+      selectAudio(result, idx);
+    }
+  }, [pads, isEditMode, openPadMenu, playAudio, selectAudio]);
 
   const applyColor = useCallback((color) => {
     if (selectedPadIndex === null) return;
@@ -79,8 +81,8 @@ export default function App() {
                       key={idx} 
                       idx={idx} 
                       displayNum={idx + 1} 
-                      onPadPress={handlePadPress} 
-                      onPadLongPress={handlePadLongPress} 
+                      onPadPress={handlePadPress}
+                      isEditMode={isEditMode}
                     />
                   );
                 })}
@@ -99,7 +101,14 @@ export default function App() {
           >
             <Text style={styles.buttonText}>SALVAR</Text>
           </TouchableOpacity>
-          
+
+          <TouchableOpacity
+            style={[styles.editButton, isEditMode && styles.editButtonActive]}
+            onPress={() => setEditMode(prev => !prev)}
+          >
+            <Text style={styles.buttonText}>{isEditMode ? 'PRONTO' : 'EDITAR'}</Text>
+          </TouchableOpacity>
+
           <TouchableOpacity style={styles.stopButton} onPress={stopAllAudio}>
             <Text style={styles.buttonText}>STOP</Text>
           </TouchableOpacity>
@@ -167,8 +176,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center', 
     width: '100%' 
   },
-  saveButton: { 
-    width: 110, 
+  saveButton: {
+    width: 100,
     height: 60, 
     margin: 8, 
     backgroundColor: '#28B463', 
@@ -176,8 +185,20 @@ const styles = StyleSheet.create({
     alignItems: 'center', 
     borderRadius: 10 
   },
-  stopButton: { 
-    width: 110, 
+  editButton: {
+    width: 100,
+    height: 60,
+    margin: 8,
+    backgroundColor: '#555',
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRadius: 10
+  },
+  editButtonActive: {
+    backgroundColor: '#F39C12'
+  },
+  stopButton: {
+    width: 100,
     height: 60, 
     margin: 8, 
     backgroundColor: 'red', 

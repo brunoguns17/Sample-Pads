@@ -97,11 +97,13 @@ export function useProjects(stopAllAudio) {
           const updated = { ...allProjects };
           delete updated[projectName];
           
-          const nextProject = Object.keys(updated)[0] || null;
-          await StorageService.saveProjects({ ...updated, '@CurrentProjectName': nextProject });
+          // Só troca o projeto aberto se o projeto excluído for o atual
+          const isDeletingCurrent = currentProjectName === projectName;
+          const nextProject = isDeletingCurrent ? (Object.keys(updated)[0] || null) : currentProjectName;
+          await StorageService.saveProjects({ ...updated, '@CurrentProjectName': nextProject || '' });
           setAllProjects(updated);
-          
-          if (currentProjectName === projectName) loadProject(nextProject, updated);
+
+          if (isDeletingCurrent) loadProject(nextProject, updated);
         }
       }
     ]);
