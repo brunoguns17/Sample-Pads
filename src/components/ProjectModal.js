@@ -1,9 +1,10 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, Modal, ScrollView, TextInput, Button, StyleSheet } from 'react-native';
+import { View, Text, Modal, ScrollView, TextInput, StyleSheet } from 'react-native';
+import SilentTouchable from './SilentTouchable';
 
 export default function ProjectModal({ visible, onClose, allProjects, newProjectName, setNewProjectName, handleCreateProject, handleLoadProject, handleDeleteProject }) {
   return (
-    <Modal visible={visible} transparent animationType="slide">
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.projectModalContent}>
           <Text style={styles.modalTitle}>Gerenciar Projetos</Text>
@@ -12,12 +13,12 @@ export default function ProjectModal({ visible, onClose, allProjects, newProject
               <View key={name} style={styles.projectItem}>
                 <Text style={styles.projectItemText}>{name}</Text>
                 <View style={styles.projectItemButtons}>
-                  <TouchableOpacity style={styles.loadButton} onPress={() => handleLoadProject(name)}>
+                  <SilentTouchable style={styles.loadButton} onPress={() => handleLoadProject(name)}>
                     <Text style={styles.projectButtonText}>Carregar</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.deleteButton} onPress={() => handleDeleteProject(name)}>
+                  </SilentTouchable>
+                  <SilentTouchable style={styles.deleteButton} onPress={() => handleDeleteProject(name)}>
                     <Text style={styles.projectButtonText}>Deletar</Text>
-                  </TouchableOpacity>
+                  </SilentTouchable>
                 </View>
               </View>
             ))}
@@ -30,11 +31,13 @@ export default function ProjectModal({ visible, onClose, allProjects, newProject
               value={newProjectName} 
               onChangeText={setNewProjectName} 
             />
-            <Button title="Criar Novo Projeto" onPress={handleCreateProject} color="#28B463" />
+            <SilentTouchable style={styles.createButton} onPress={handleCreateProject}>
+              <Text style={styles.createButtonText}>CRIAR NOVO PROJETO</Text>
+            </SilentTouchable>
           </View>
-          <TouchableOpacity style={styles.modalCloseButton} onPress={onClose}>
+          <SilentTouchable style={styles.modalCloseButton} onPress={onClose}>
             <Text style={styles.modalCloseButtonText}>Fechar</Text>
-          </TouchableOpacity>
+          </SilentTouchable>
         </View>
       </View>
     </Modal>
@@ -53,6 +56,8 @@ const styles = StyleSheet.create({
   deleteButton: { backgroundColor: '#E74C3C', paddingVertical: 5, paddingHorizontal: 10, borderRadius: 5 },
   projectButtonText: { color: '#fff', fontSize: 12 },
   createProjectSection: { marginTop: 10, borderTopWidth: 1, borderTopColor: '#444', paddingTop: 15 },
+  createButton: { backgroundColor: '#28B463', paddingVertical: 10, borderRadius: 2, alignItems: 'center', elevation: 4 },
+  createButtonText: { color: '#fff', fontSize: 14, fontWeight: '500' },
   input: { backgroundColor: '#555', color: '#fff', padding: 10, borderRadius: 5, marginBottom: 10 },
   modalCloseButton: { marginTop: 20, alignSelf: 'center', paddingVertical: 10, paddingHorizontal: 25, borderRadius: 8, backgroundColor: '#E74C3C' },
   modalCloseButtonText: { color: '#fff', fontSize: 16, fontWeight: 'bold' }

@@ -4,14 +4,13 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { 
   useAnimatedStyle, 
   useSharedValue, 
-  withTiming, 
-  runOnJS 
+  withTiming
 } from 'react-native-reanimated';
-import { PAD_WIDTH, PAD_HEIGHT, PAD_MARGIN } from '../constants/metrics';
+import { PAD_WIDTH, PAD_HEIGHT, PAD_MARGIN, PAD_ICON_FONT, PAD_NUMBER_FONT } from '../constants/layout';
 import { darkenColor } from '../constants/colors';
 import { useStore } from '../services/store';
 
-const Pad = React.memo(({ idx, displayNum, onPadPress, isEditMode }) => {
+const Pad = React.memo(({ idx, displayNum, onPadPress, isEditMode, midiActive }) => {
   const uri = useStore(state => state.pads[idx]);
   const baseColor = useStore(state => state.padColors[idx]);
   const isPlaying = useStore(state => state.playingIndex === idx);
@@ -24,7 +23,7 @@ const Pad = React.memo(({ idx, displayNum, onPadPress, isEditMode }) => {
       // Efeito visual: reduz a opacidade instantaneamente ao tocar
       opacity.value = withTiming(0.4, { duration: 50 });
       // Disparo imediato: toca o som (modo normal) ou abre o menu (modo edição)
-      runOnJS(onPadPress)(idx);
+      onPadPress(idx);
     })
     .onFinalize(() => {
       // Retorna a opacidade ao normal quando soltar
@@ -40,10 +39,14 @@ const Pad = React.memo(({ idx, displayNum, onPadPress, isEditMode }) => {
   return (
     <GestureDetector gesture={tapGesture}>
       <Animated.View
+        // Identificação para os testes no aparelho (tests/e2e) e leitores de tela: "selected" = tocando
+        testID={`pad-${displayNum}`}
+        accessibilityState={{ selected: isPlaying }}
         style={[
           styles.pad,
           { backgroundColor: isPlaying ? darkenColor(baseColor) : baseColor },
-          isEditMode && styles.padEditMode,
+          // Borda tracejada só no modo edição com MIDI ligado; com MIDI desligado o pad fica com a aparência normal
+          isEditMode && midiActive && styles.padEditMode,
           animatedStyle
         ]}
       >
@@ -68,13 +71,13 @@ const styles = StyleSheet.create({
     borderStyle: 'dashed',
     borderColor: '#F39C12'
   },
-  padText: { fontSize: 20, color: '#fff' },
+  padText: { fontSize: PAD_ICON_FONT, color: '#fff' },
   padNumber: { 
     position: 'absolute', 
     bottom: 4, 
     right: 6, 
     color: '#fff', 
-    fontSize: 14, 
+    fontSize: PAD_NUMBER_FONT, 
     fontWeight: 'bold', 
     opacity: 0.8 
   }
