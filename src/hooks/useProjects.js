@@ -3,15 +3,26 @@ import { Alert } from 'react-native';
 import { StorageService } from '../services/storage';
 import { PAD_COUNT } from '../constants/metrics';
 import { useStore } from '../services/store';
+import { masterDbFromProject } from '../constants/fader';
+
+// Chave especial guardada junto com os projetos (não pode ser usada como nome de projeto)
+const CURRENT_PROJECT_KEY = '@CurrentProjectName';
+
+// Projetos antigos podem ter outra quantidade de pads (ex.: 15) ou listas incompletas:
+// ajusta sempre para PAD_COUNT posições
+const fitToPadCount = (list, fill) =>
+  Array.from({ length: PAD_COUNT }, (_, i) => (Array.isArray(list) && list[i] != null ? list[i] : fill));
 
 export function useProjects(stopAllAudio) {
   const pads = useStore((state) => state.pads);
   const padColors = useStore((state) => state.padColors);
-  const faderYPosition = useStore((state) => state.faderYPosition); // Puxa a posição atual
+  const masterDb = useStore((state) => state.masterDb);
   
   const setPads = useStore((state) => state.setPads);
   const setPadColors = useStore((state) => state.setPadColors);
-  const setFaderYPosition = useStore((state) => state.setFaderYPosition); // Permite mudar a posição
+  const setMasterDb = useStore((state) => state.setMasterDb);
+  const midiMap = useStore((state) => state.midiMap);
+  const setMidiMap = useStore((state) => state.setMidiMap);
   const currentProjectName = useStore((state) => state.currentProjectName);
   const setCurrentProjectName = useStore((state) => state.setCurrentProjectName);
 
@@ -22,32 +33,37 @@ export function useProjects(stopAllAudio) {
     stopAllAudio();
     const data = projectName ? projectsSource[projectName] : null;
     
-    setPads(data?.pads || Array(PAD_COUNT).fill(null));
-    setPadColors(data?.padColors || Array(PAD_COUNT).fill('#222'));
+    setPads(fitToPadCount(data?.pads, null));
+    setPadColors(fitToPadCount(data?.padColors, '#222'));
     
     // CARREGA A POSIÇÃO ONDE O FADER ESTAVA (ou 0 se for projeto novo)
-    setFaderYPosition(data?.faderYPosition ?? 0);
-    
+    setMasterDb(masterDbFromProject(data));
+    setMidiMap(data?.midiMap || {});
+
     setCurrentProjectName(projectName || '');
-    
+
     const all = await StorageService.getProjects();
-    await StorageService.saveProjects({ ...all, '@CurrentProjectName': projectName || '' });
-  }, [stopAllAudio, setPads, setPadColors, setFaderYPosition, setCurrentProjectName]);
+    await StorageService.saveProjects({ ...all, [CURRENT_PROJECT_KEY]: projectName || '' });
+  }, [stopAllAudio, setPads, setPadColors, setMasterDb, setMidiMap, setCurrentProjectName]);
 
   useEffect(() => {
     const loadInitialData = async () => {
       try {
         const projects = await StorageService.getProjects();
-        const currentName = projects['@CurrentProjectName'];
+        const currentName = projects[CURRENT_PROJECT_KEY];
         
         const cleanProjects = { ...projects };
-        delete cleanProjects['@CurrentProjectName'];
+        delete cleanProjects[CURRENT_PROJECT_KEY];
         
         setAllProjects(cleanProjects);
         
         let projectToLoad = currentName;
         if (!projectToLoad || !cleanProjects[projectToLoad]) projectToLoad = Object.keys(cleanProjects)[0] || null;
-        loadProject(projectToLoad, cleanProjects);
+        await loadProject(projectToLoad, cleanProjects);
+
+        // Apaga samples que ficaram sem uso (trocados/removidos e não salvos, ou de versões antigas)
+        StorageService.cleanupOrphanFiles(cleanProjects, () => useStore.getState().pads)
+          .catch((err) => console.warn('Falha ao limpar arquivos sem uso:', err?.message));
       } catch (err) { console.error('Erro:', err); }
     };
     loadInitialData();
@@ -59,28 +75,32 @@ export function useProjects(stopAllAudio) {
       // SALVA A POSIÇÃO JUNTO COM O PROJETO
       const updatedProjects = { 
         ...allProjects, 
-        [currentProjectName]: { pads, padColors, faderYPosition } 
+        [currentProjectName]: { pads, padColors, masterDb, midiMap }
       };
-      await StorageService.saveProjects({ ...updatedProjects, '@CurrentProjectName': currentProjectName });
+      await StorageService.saveProjects({ ...updatedProjects, [CURRENT_PROJECT_KEY]: currentProjectName });
       setAllProjects(updatedProjects);
       Alert.alert("Sucesso", "Projeto salvo!");
     } catch (error) { Alert.alert("Erro", "Falha ao salvar."); }
-  }, [currentProjectName, pads, padColors, faderYPosition, allProjects]);
+  }, [currentProjectName, pads, padColors, masterDb, midiMap, allProjects]);
 
   const handleCreateProject = useCallback(async (closeModalCallback) => {
     const trimmedName = newProjectName.trim();
     if (!trimmedName) return Alert.alert("Erro", "O nome não pode ser vazio.");
-    if (allProjects[trimmedName]) return Alert.alert("Erro", "Já existe um projeto com este nome.");
+    if (trimmedName === CURRENT_PROJECT_KEY) return Alert.alert("Erro", "Este nome é reservado. Escolha outro.");
+    if (Object.prototype.hasOwnProperty.call(allProjects, trimmedName)) return Alert.alert("Erro", "Já existe um projeto com este nome.");
     
     // Fader começa no 0 quando cria projeto novo
     const newProjectData = { 
       pads: Array(PAD_COUNT).fill(null), 
       padColors: Array(PAD_COUNT).fill('#222'),
-      faderYPosition: 0 
+      masterDb: 0,
+      midiMap: {}
     };
     const updated = { ...allProjects, [trimmedName]: newProjectData };
     
-    await StorageService.saveProjects({ ...updated, '@CurrentProjectName': trimmedName });
+    try {
+      await StorageService.saveProjects({ ...updated, [CURRENT_PROJECT_KEY]: trimmedName });
+    } catch (error) { return Alert.alert("Erro", "Falha ao criar o projeto."); }
     setAllProjects(updated);
     setNewProjectName('');
     loadProject(trimmedName, updated);
@@ -92,16 +112,22 @@ export function useProjects(stopAllAudio) {
       { text: "Cancelar" },
       { text: "Deletar", style: "destructive", onPress: async () => {
           const projectToDelete = allProjects[projectName];
-          if (projectToDelete?.pads) projectToDelete.pads.forEach(uri => StorageService.deleteFile(uri));
           
           const updated = { ...allProjects };
           delete updated[projectName];
           
-          const nextProject = Object.keys(updated)[0] || null;
-          await StorageService.saveProjects({ ...updated, '@CurrentProjectName': nextProject });
+          // Só troca o projeto aberto se o projeto excluído for o atual
+          const isDeletingCurrent = currentProjectName === projectName;
+          const nextProject = isDeletingCurrent ? (Object.keys(updated)[0] || null) : currentProjectName;
+          try {
+            await StorageService.saveProjects({ ...updated, [CURRENT_PROJECT_KEY]: nextProject || '' });
+          } catch (error) { return Alert.alert("Erro", "Falha ao deletar o projeto."); }
           setAllProjects(updated);
-          
-          if (currentProjectName === projectName) loadProject(nextProject, updated);
+
+          // Só apaga os arquivos depois que a exclusão foi salva (se falhar, o projeto continua íntegro)
+          if (projectToDelete?.pads) projectToDelete.pads.forEach(uri => StorageService.deleteFile(uri));
+
+          if (isDeletingCurrent) loadProject(nextProject, updated);
         }
       }
     ]);

@@ -34,3 +34,11 @@ yarn-error.*
 
 # typescript
 *.tsbuildinfo
+
+# Pastas nativas geradas pelo "expo prebuild" / "expo run" (Continuous Native Generation)
+/android
+/ios
+
+# Saída de compilação dos módulos nativos locais
+/modules/*/android/build/
+/modules/*/android/.cxx/

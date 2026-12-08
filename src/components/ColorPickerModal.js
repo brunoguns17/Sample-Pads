@@ -1,25 +1,26 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, Modal, StyleSheet } from 'react-native';
+import { View, Text, Modal, StyleSheet } from 'react-native';
+import SilentTouchable from './SilentTouchable';
 import { COLOR_OPTIONS } from '../constants/colors';
 
 export default function ColorPickerModal({ visible, onClose, onApplyColor }) {
   return (
-    <Modal visible={visible} transparent animationType="fade">
+    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.modalOverlay}>
         <View style={styles.colorPicker}>
           <Text style={styles.modalTitle}>Escolha uma Cor</Text>
           <View style={styles.colorGrid}>
             {COLOR_OPTIONS.map((color, idx) => (
-              <TouchableOpacity 
+              <SilentTouchable 
                 key={idx} 
                 style={[styles.colorOption, { backgroundColor: color }]} 
                 onPress={() => onApplyColor(color)} 
               />
             ))}
           </View>
-          <TouchableOpacity onPress={onClose}>
+          <SilentTouchable onPress={onClose}>
             <Text style={styles.cancelButton}>Cancelar</Text>
-          </TouchableOpacity>
+          </SilentTouchable>
         </View>
       </View>
     </Modal>

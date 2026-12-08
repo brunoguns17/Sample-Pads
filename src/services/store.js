@@ -5,11 +5,23 @@ export const useStore = create((set) => ({
   padColors: Array(9).fill('#222'),
   playingIndex: null,
   currentProjectName: '',
-  faderYPosition: 0, // Adicionado APENAS a posição do fader
-  
+  masterDb: 0, // volume do fader MASTER em dB (0 = volume original do sample; -Infinity = mudo)
+  midiMap: {}, // { [nota MIDI]: índice do pad }; vazio = mapeamento padrão (notas 36-44)
+  // Clip do MASTER (estilo Reaper): maior pico acima de 0 dBFS desde o último reset e em quais canais
+  clip: null, // { db, left, right } | null
+
   setPads: (newPads) => set({ pads: newPads }),
+  setMidiMap: (map) => set({ midiMap: map }),
   setPadColors: (newColors) => set({ padColors: newColors }),
   setPlayingIndex: (index) => set({ playingIndex: index }),
   setCurrentProjectName: (name) => set({ currentProjectName: name }),
-  setFaderYPosition: (y) => set({ faderYPosition: y }), // Setter da posição
+  setMasterDb: (db) => set({ masterDb: db }),
+  reportClip: (db, left, right) => set((state) => {
+    const c = state.clip;
+    const rounded = Math.round(db * 10) / 10;
+    // Nada novo: não re-renderiza
+    if (c && c.db >= rounded && (c.left || !left) && (c.right || !right)) return state;
+    return { clip: { db: Math.max(rounded, c?.db ?? 0), left: left || !!c?.left, right: right || !!c?.right } };
+  }),
+  resetClip: () => set({ clip: null }),
 }));
