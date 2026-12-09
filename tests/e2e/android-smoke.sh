@@ -147,7 +147,8 @@ has_text "EDITAR" && ok "ajustes fecharam" || fail "ajustes não fecharam"
 if [ "$ZEN0" = "0" ] || "$ADB" logcat -d -s SampleAudio:D | grep -q "dnd on"; then
   "$ADB" shell input keyevent KEYCODE_HOME; sleep 3
   [ "$(zen)" = "0" ] && ok "fora do app: Não perturbe volta a desligado" || fail "fora do app o Não perturbe continuou ($(zen))"
-  "$ADB" shell monkey -p $PKG -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 3
+  # am start (e não monkey: o monkey liga a rotação automática do aparelho ao terminar)
+  "$ADB" shell am start -n $PKG/.MainActivity >/dev/null 2>&1; sleep 3
   [ "$(zen)" != "0" ] && ok "app aberto: Não perturbe ligado sozinho ($(zen))" || fail "app aberto e o Não perturbe não ligou"
   "$ADB" shell dumpsys notification | grep -m1 -oE "allowCalls=[a-z]+" | grep -q "allowCalls=false" && ok "ligações bloqueadas com o app aberto" || fail "ligações ainda permitidas ($("$ADB" shell dumpsys notification | grep -m1 -oE 'allowCalls=[a-z]+'))"
 else

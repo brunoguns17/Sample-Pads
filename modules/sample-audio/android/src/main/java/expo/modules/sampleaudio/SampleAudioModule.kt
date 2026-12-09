@@ -1,5 +1,6 @@
 package expo.modules.sampleaudio
 
+import android.os.Process
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -10,8 +11,14 @@ class SampleAudioModule : Module() {
   @Volatile private var focus: AudioFocus? = null
   @Volatile private var foreground = true
   private val dnd by lazy { DoNotDisturb(context()) }
-  // Carregamento (decodificação) fora da thread principal e da thread do JS; 2 por vez
-  private val loader = Executors.newFixedThreadPool(2)
+  // Carregamento (decodificação) fora da thread principal e da thread do JS; 2 por vez,
+  // com prioridade abaixo da thread de áudio (abrir projeto tocando não causa falha no som)
+  private val loader = Executors.newFixedThreadPool(2) { task ->
+    Thread({
+      Process.setThreadPriority(DECODER_THREAD_PRIORITY)
+      task.run()
+    }, "SampleAudioLoader")
+  }
 
   private val listener = object : AudioEngine.Listener {
     override fun onEnded(id: Int) {

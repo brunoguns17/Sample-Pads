@@ -28,6 +28,13 @@ private const val MIN_FADE_MS = 5
 private const val MAX_FADING = 4
 // Frequência dos níveis enviados ao medidor
 private const val LEVEL_INTERVAL_MS = 30
+// Depois de (re)iniciar a saída, falhas de áudio nesse intervalo não aumentam o buffer
+private const val WARMUP_MS = 300
+// Sem falhas por este tempo, o buffer diminui um bloco (até o mínimo de 2 blocos)
+private const val SHRINK_AFTER_MS = 10_000
+// Prioridade das threads que decodificam samples: abaixo do normal, para não disputar o processador
+// com a thread de áudio. Não usar 10 (BACKGROUND) ou mais: o Android limita a thread a núcleos lentos
+internal const val DECODER_THREAD_PRIORITY = 5
 
 /** Sample carregado: o começo (ou o arquivo inteiro) já decodificado, estéreo 16 bits intercalado. */
 class Sample(val uri: String, val head: ShortArray, val headFrames: Int, val complete: Boolean) {
@@ -78,6 +85,7 @@ class StreamDecoder(context: Context, private val sample: Sample, rate: Int) : T
   private val decoder = PcmDecoder(context, sample.uri, rate)
 
   override fun run() {
+    Process.setThreadPriority(DECODER_THREAD_PRIORITY)
     try {
       var skip = sample.headFrames
       decoder.run { chunk, frames ->
@@ -354,9 +362,16 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
 
   // ---------- Thread de áudio ----------
 
+  // Quadros a escrever depois de (re)iniciar a saída em que as falhas de áudio são ignoradas:
+  // ao retomar, o buffer começa vazio e o Android conta "underrun" mesmo sem o aparelho estar lento
+  private var warmupFrames = 0
+
   private fun ensureTrack(): AudioTrack? {
     track?.let {
-      if (it.playState != AudioTrack.PLAYSTATE_PLAYING) it.play()
+      if (it.playState != AudioTrack.PLAYSTATE_PLAYING) {
+        it.play()
+        warmupFrames = sampleRate * WARMUP_MS / 1000
+      }
       return it
     }
     return try {
@@ -383,6 +398,7 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
       // Começa com o menor buffer (2 blocos) e só cresce se faltar áudio (aparelhos mais fracos)
       t.setBufferSizeInFrames(framesPerBurst * 2)
       t.play()
+      warmupFrames = sampleRate * WARMUP_MS / 1000
       track = t
       updateLatency(t)
       Log.i(TAG, "AudioTrack: ${sampleRate} Hz, bloco $framesPerBurst, buffer ${t.bufferSizeInFrames}, " +
@@ -421,6 +437,10 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
     var levelFrames = 0
     var silentSent = true
     var lastUnderruns = 0
+    // Quadros tocados desde a última falha de áudio: depois de um tempo estável, o buffer volta a diminuir
+    var stableFrames = 0
+    val minBuffer = frames * 2
+    val shrinkAfter = sampleRate * SHRINK_AFTER_MS / 1000
 
     while (running) {
       // Sem som e com o app em segundo plano: pausa a saída (bateria) até tocar algo ou voltar para a frente
@@ -538,15 +558,32 @@ class AudioEngine(private val context: Context, private val listener: Listener) 
         lastUnderruns = 0
         continue
       }
-      // Faltou áudio (aparelho não deu conta): aumenta o buffer um bloco de cada vez
       val underruns = t.underrunCount
-      if (underruns > lastUnderruns) {
+      if (warmupFrames > 0) {
+        // Logo depois de (re)iniciar a saída: falhas são do buffer vazio, não do aparelho
+        warmupFrames -= frames
         lastUnderruns = underruns
+      } else if (underruns > lastUnderruns) {
+        // Faltou áudio (aparelho não deu conta): aumenta o buffer um bloco de cada vez
+        lastUnderruns = underruns
+        stableFrames = 0
         val size = t.bufferSizeInFrames
         if (size + frames <= t.bufferCapacityInFrames) {
           t.setBufferSizeInFrames(size + frames)
           updateLatency(t)
           Log.i(TAG, "Buffer aumentado para ${t.bufferSizeInFrames} quadros")
+        }
+      } else {
+        // Estável por um tempo: volta a diminuir um bloco de cada vez, até o mínimo (menor latência)
+        stableFrames += frames
+        if (stableFrames >= shrinkAfter) {
+          stableFrames = 0
+          val size = t.bufferSizeInFrames
+          if (size - frames >= minBuffer) {
+            t.setBufferSizeInFrames(size - frames)
+            updateLatency(t)
+            Log.i(TAG, "Buffer reduzido para ${t.bufferSizeInFrames} quadros")
+          }
         }
       }
     }
