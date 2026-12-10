@@ -131,6 +131,13 @@ zen() { "$ADB" shell settings get global zen_mode | tr -dc '0-9'; }
 ZEN0=$(zen)
 c=$(center_id "menu-button"); [ -n "$c" ] && "$ADB" shell input tap $c; sleep 1.5; tap_text "Ajustes" 1.5
 has_text "Ajustes" && ok "ajustes abriram" || fail "ajustes não abriram"
+# A normalização vem desligada por padrão: se estiver, liga para testar e desliga no fim
+NORM_WAS_OFF=0
+if ! has_text "Normalizar ao adicionar"; then
+  NORM_WAS_OFF=1
+  c=$(dump | grep -oE 'content-desc="Normalizar"[^>]*bounds="[^"]+"' | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '[],' '   ' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}')
+  [ -n "$c" ] && "$ADB" shell input tap $c; sleep 1
+fi
 has_text "Normalizar ao adicionar" && ok "opção normalizar ao adicionar" || fail "sem a opção normalizar ao adicionar"
 tap_text "Normalizar todos os pads" 1
 # A análise do arquivo pode demorar no emulador: espera o resultado (até 20 s)
@@ -141,6 +148,12 @@ has_text "Normalização concluída" && ok "normalizar todos mostra o resultado 
 tap_text "Desfazer" 1
 has_text "Normalização desfeita" && ok "desfazer volta os volumes de antes" || fail "desfazer não funcionou"
 has_text "Silenciar ligações e notificações" && ok "opção silenciar ligações e notificações" || fail "sem a opção de silenciar"
+if [ $NORM_WAS_OFF -eq 1 ]; then
+  "$ADB" shell input swipe 540 900 540 1700 300; sleep 1
+  c=$(dump | grep -oE 'content-desc="Normalizar"[^>]*bounds="[^"]+"' | head -1 | grep -oE '\[[0-9]+,[0-9]+\]\[[0-9]+,[0-9]+\]' | tr '[],' '   ' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}')
+  [ -n "$c" ] && "$ADB" shell input tap $c; sleep 1
+  has_text "Normalizar ao adicionar" && fail "normalização não voltou a desligar" || ok "normalização desligada de volta (padrão)"
+fi
 tap_text "Fechar" 1
 has_text "EDITAR" && ok "ajustes fecharam" || fail "ajustes não fecharam"
 # "Não perturbe" automático: ligado com o app na frente, volta como estava ao sair

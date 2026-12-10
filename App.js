@@ -109,7 +109,8 @@ export default function App() {
       .then((saved) => {
         if (!saved) return;
         const { setNormTarget, setNormLimitPeak, setNormEnabled } = useStore.getState();
-        setNormEnabled(saved.enabled !== false);
+        // Desligada por padrão: só liga se o usuário ligou
+        setNormEnabled(saved.enabled === true);
         setNormTarget(normalizeLufsTarget(saved.target));
         setNormLimitPeak(saved.limitPeak !== false);
       })

@@ -6,9 +6,9 @@ export const useStore = create((set) => ({
   padColors: Array(9).fill('#222'),
   padGains: Array(9).fill(0), // volume de cada pad em dB (0 = original), salvo no projeto
   // Projeto aberto silencia ligações/notificações ("Não perturbe" automático); salvo no projeto
-  silence: true,
+  silence: false, // "Silenciar ligações e notificações" do projeto: desligado por padrão
   autoNormalize: true, // normaliza o sample ao adicionar num pad (preferência do app)
-  normEnabled: true, // normalização ligada (preferência do app); desligada: nada é normalizado
+  normEnabled: false, // normalização (preferência do app): desligada por padrão; desligada, nada é normalizado
   normTarget: DEFAULT_LUFS_TARGET, // alvo da normalização em LUFS (preferência do app)
   normLimitPeak: true, // normalização não deixa o pico passar de -1 dB (preferência do app)
   playingIndex: null,

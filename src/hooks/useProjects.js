@@ -45,8 +45,8 @@ export function useProjects(stopAllAudio) {
     // CARREGA A POSIÇÃO ONDE O FADER ESTAVA (ou 0 se for projeto novo)
     setMasterDb(masterDbFromProject(data));
     setMidiMap(data?.midiMap || {});
-    // Projetos antigos não têm a opção: silenciam (padrão)
-    setSilence(data?.silence !== false);
+    // Só silencia se o projeto tiver a opção marcada (desligada por padrão; projetos antigos não têm)
+    setSilence(data?.silence === true);
 
     setCurrentProjectName(projectName || '');
 
@@ -115,7 +115,7 @@ export function useProjects(stopAllAudio) {
       padGains: Array(PAD_COUNT).fill(0),
       masterDb: 0,
       midiMap: {},
-      silence: true
+      silence: false
     };
     const updated = { ...allProjects, [trimmedName]: newProjectData };
     
